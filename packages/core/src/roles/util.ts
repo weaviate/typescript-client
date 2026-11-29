@@ -277,10 +277,11 @@ class PermissionsMapping {
     if (permission.aliases !== undefined) {
       const { alias, collection } = permission.aliases;
       if (alias === undefined) throw new Error('Alias permission missing an alias');
-      if (this.mappings.aliases[alias] === undefined) {
-        this.mappings.aliases[alias] = { alias, collection: collection || '*', actions: [] };
+      const key = JSON.stringify([alias, collection || '*']);
+      if (this.mappings.aliases[key] === undefined) {
+        this.mappings.aliases[key] = { alias, collection: collection || '*', actions: [] };
       }
-      this.mappings.aliases[alias].actions.push(permission.action as AliasAction);
+      this.mappings.aliases[key].actions.push(permission.action as AliasAction);
     }
   };
 
