@@ -1254,6 +1254,7 @@ requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
       const collection = await client.collections.create({
         name,
         invertedIndex: weaviate.configure.invertedIndex({ stopwordPresets: { fr: ['le', 'la'] } }),
+        vectorizers: weaviate.configure.vectors.none(),
       });
       await collection.config.update({
         invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
@@ -1287,7 +1288,11 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
   ) => {
     const name = `${prefix}_${Date.now()}`;
     try {
-      await test(await client.collections.create({ name, ...options }));
+      // Set the vectorizer explicitly: with the CI server's default (text2vec-contextionary),
+      // class names must be contextionary words, which these are not.
+      await test(
+        await client.collections.create({ name, vectorizers: weaviate.configure.vectors.none(), ...options })
+      );
     } finally {
       await client.collections.delete(name).catch(() => undefined);
     }
@@ -1341,22 +1346,30 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
         weaviate.configure.tokenizerUserDict('kagome_ja', { a: 'a' }),
         weaviate.configure.tokenizerUserDict('kagome_ja', { b: 'b' }),
       ],
+      error: "found duplicate tokenizer 'kagome_ja' in tokenizer user dict config",
     },
     {
       name: 'a non-Kagome tokenizer',
       dicts: [
         { tokenizer: 'word', replacements: [{ source: 'a', target: 'a' }] } as unknown as TokenizerUserDict,
       ],
+      error: "tokenizer 'word' in tokenizer user dict config is not supported",
     },
-    { name: 'a blank source', dicts: [weaviate.configure.tokenizerUserDict('kagome_ja', { ' ': 'a' })] },
-  ])('should be rejected by the server for $name', async ({ dicts }) => {
+    {
+      name: 'a blank source',
+      dicts: [weaviate.configure.tokenizerUserDict('kagome_ja', { ' ': 'a' })],
+      error: 'source cannot be empty or whitespace',
+    },
+  ])('should be rejected by the server for $name', async ({ dicts, error }) => {
     const name = `TokenizerUserDictInvalid_${Date.now()}`;
-    await expect(
-      client.collections.create({
-        name,
-        invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: dicts }),
-      })
-    ).rejects.toThrow(WeaviateUnexpectedStatusCodeError);
+    const create = client.collections.create({
+      name,
+      invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: dicts }),
+      vectorizers: weaviate.configure.vectors.none(),
+    });
+    // Check the message, not just the status code: any invalid schema is a 422.
+    await expect(create).rejects.toThrow(WeaviateUnexpectedStatusCodeError);
+    await expect(create).rejects.toThrow(error);
     await client.collections.delete(name).catch(() => undefined);
   });
 
