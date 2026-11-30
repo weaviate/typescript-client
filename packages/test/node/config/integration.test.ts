@@ -7,6 +7,7 @@ import {
   RQConfig,
   RerankerCohereConfig,
   VectorIndexConfigDynamic,
+  VectorIndexConfigFlat,
   VectorIndexConfigHFresh,
   VectorIndexConfigHNSW,
 } from '@weaviate/core/config/types';
@@ -419,6 +420,40 @@ describe('Testing of the collection.config namespace', () => {
         .get()
         .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigHNSW).quantizer);
       expect(quantizer?.rescoreLimit).toEqual(30);
+      expect(quantizer?.rescoreFactor).toEqual(4);
+    });
+
+    it('should set and update rescoreFactor on a flat rq quantizer', async () => {
+      const collectionName = 'TestCollectionConfigRescoreFactorFlatRQ';
+      await client.collections.delete(collectionName);
+      afters.push(() => client.collections.delete(collectionName));
+      const collection = await client.collections.create({
+        name: collectionName,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.flat({
+            quantizer: weaviate.configure.vectorIndex.quantizer.rq({ rescoreFactor: 2.5 }),
+          }),
+        }),
+      });
+
+      let quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigFlat).quantizer);
+      expect(quantizer?.type).toEqual('rq');
+      expect(quantizer?.rescoreFactor).toEqual(2.5);
+
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.flat({
+            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreFactor: 4 }),
+          }),
+        }),
+      });
+
+      quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigFlat).quantizer);
+      expect(quantizer?.type).toEqual('rq');
       expect(quantizer?.rescoreFactor).toEqual(4);
     });
   });

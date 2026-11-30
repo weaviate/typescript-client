@@ -210,6 +210,10 @@ export class MergeWithExisting {
       const { type, ...quant } = quantizer;
       merged.bq = { ...current!.bq!, ...quant, enabled: true };
     }
+    if (QuantizerGuards.isRQUpdate(quantizer)) {
+      const { type, ...quant } = quantizer;
+      merged.rq = { ...current!.rq!, ...quant, enabled: true };
+    }
     return merged;
   }
 
