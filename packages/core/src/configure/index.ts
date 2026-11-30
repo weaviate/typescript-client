@@ -1,6 +1,8 @@
 import {
   AsyncReplicationConfig,
   ReplicationDeletionStrategy,
+  TokenizerUserDict,
+  TokenizerUserDictTokenizer,
   VectorIndexType,
 } from '../config/types/index.js';
 import {
@@ -23,6 +25,26 @@ import { configure as configureVectorIndex, reconfigure as reconfigureVectorInde
 import { multiVectors, vectorizer, vectors } from './vectorizer.js';
 
 import { parseWithDefault } from './parsing.js';
+
+/**
+ * Create a user dictionary for one Kagome tokenizer of a collection, to pass in the `tokenizerUserDict`
+ * option of `configure.invertedIndex` or `reconfigure.invertedIndex`. The dictionary applies to every
+ * property of the collection that uses the given tokenizer, both when indexing and when searching.
+ *
+ * Requires Weaviate >= 1.34.1. On Weaviate < 1.38.8, inserting or searching `kagome_ja` text in a
+ * collection with a `kagome_ja` user dictionary hangs on the server, so use 1.38.8 or later with `kagome_ja`.
+ *
+ * @param {TokenizerUserDictTokenizer} tokenizer The tokenizer the dictionary applies to: `kagome_ja` or `kagome_kr`. A collection can have at most one dictionary per tokenizer.
+ * @param {Record<string, string>} replacements Maps each string the tokenizer should recognize (the source) to how it is split into tokens, as space-separated words (the target). For example, `{ Weaviate: 'We Aviate' }` makes `Weaviate` yield the tokens `We` and `Aviate`, and `{ 'Semi Technologies': 'SemiTechnologies' }` makes `Semi Technologies` a single token. Sources must not be empty or whitespace.
+ * @returns {TokenizerUserDict} The user dictionary.
+ */
+const tokenizerUserDict = (
+  tokenizer: TokenizerUserDictTokenizer,
+  replacements: Record<string, string>
+): TokenizerUserDict => ({
+  tokenizer,
+  replacements: Object.entries(replacements).map(([source, target]) => ({ source, target })),
+});
 
 const dataType = {
   INT: 'int' as const,
@@ -52,6 +74,7 @@ const tokenization = {
   FIELD: 'field' as const,
   TRIGRAM: 'trigram' as const,
   GSE: 'gse' as const,
+  KAGOME_JA: 'kagome_ja' as const,
   KAGOME_KR: 'kagome_kr' as const,
 };
 
@@ -90,6 +113,7 @@ const configure = {
    * @param {string[]} [options.stopwordsAdditions] Additional stopwords to add.
    * @param {string[]} [options.stopwordsRemovals] Stopwords to remove.
    * @param {{ [presetName: string]: string[] }} [options.stopwordPresets] User-defined named stopword lists, referenced by name from a property's `textAnalyzer.stopwordPreset`. Requires Weaviate >= 1.37.2.
+   * @param {TokenizerUserDict[]} [options.tokenizerUserDict] User dictionaries for the Kagome tokenizers, at most one per tokenizer, each built with `configure.tokenizerUserDict`. They apply to the properties using `kagome_ja` or `kagome_kr` tokenization. Requires Weaviate >= 1.34.1.
    */
   invertedIndex: (options: {
     bm25b?: number;
@@ -102,6 +126,7 @@ const configure = {
     stopwordsAdditions?: string[];
     stopwordsRemovals?: string[];
     stopwordPresets?: { [presetName: string]: string[] };
+    tokenizerUserDict?: TokenizerUserDict[];
   }): InvertedIndexConfigCreate => {
     return {
       bm25:
@@ -124,8 +149,10 @@ const configure = {
             }
           : undefined,
       stopwordPresets: options.stopwordPresets,
+      tokenizerUserDict: options.tokenizerUserDict,
     };
   },
+  tokenizerUserDict,
   objectTTL: {
     deleteByCreationTime: (options: {
       defaultTTLSeconds: number;
@@ -242,6 +269,7 @@ const reconfigure = {
    * @param {string[]} [options.stopwordsAdditions] Additional stopwords to add.
    * @param {string[]} [options.stopwordsRemovals] Stopwords to remove.
    * @param {{ [presetName: string]: string[] }} [options.stopwordPresets] User-defined named stopword lists, referenced by name from a property's `textAnalyzer.stopwordPreset`. Requires Weaviate >= 1.37.2.
+   * @param {TokenizerUserDict[]} [options.tokenizerUserDict] User dictionaries for the Kagome tokenizers, at most one per tokenizer, each built with `reconfigure.tokenizerUserDict`. Passing this replaces all of the collection's user dictionaries; pass `[]` to remove them. Requires Weaviate >= 1.34.1.
    */
   invertedIndex: (options: {
     bm25b?: number;
@@ -251,6 +279,7 @@ const reconfigure = {
     stopwordsAdditions?: string[];
     stopwordsRemovals?: string[];
     stopwordPresets?: { [presetName: string]: string[] };
+    tokenizerUserDict?: TokenizerUserDict[];
   }): InvertedIndexConfigUpdate => {
     return {
       bm25:
@@ -270,8 +299,10 @@ const reconfigure = {
             }
           : undefined,
       stopwordPresets: options.stopwordPresets,
+      tokenizerUserDict: options.tokenizerUserDict,
     };
   },
+  tokenizerUserDict,
   /**
    * @deprecated Use `vectors` instead.
    */

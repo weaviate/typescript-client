@@ -178,6 +178,38 @@ describe('Unit testing of the MergeWithExisting class', () => {
     expect(Object.values(merged).includes(undefined)).toBe(false);
   });
 
+  const jaUserDict = { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] };
+  const krUserDict = {
+    tokenizer: 'kagome_kr',
+    replacements: [{ source: '위비에이트', target: '위비 에이트' }],
+  };
+
+  it('should replace the existing tokenizerUserDict with the updated one', () => {
+    const merged = MergeWithExisting.invertedIndex(
+      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
+      reconfigure.invertedIndex({
+        tokenizerUserDict: [reconfigure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' })],
+      })
+    );
+    expect(merged.tokenizerUserDict).toEqual([krUserDict]);
+  });
+
+  it('should keep the existing tokenizerUserDict when an update leaves it unset', () => {
+    const merged = MergeWithExisting.invertedIndex(
+      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
+      reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 })
+    );
+    expect(merged.tokenizerUserDict).toEqual([jaUserDict]);
+  });
+
+  it('should send an empty tokenizerUserDict to remove the dictionaries', () => {
+    const merged = MergeWithExisting.invertedIndex(
+      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
+      reconfigure.invertedIndex({ tokenizerUserDict: [] })
+    );
+    expect(merged.tokenizerUserDict).toEqual([]);
+  });
+
   it('should merge a no quantizer HNSW vectorIndexConfig with existing schema', () => {
     const merged = MergeWithExisting.vectors(deepCopy(hnswVectorConfig), [
       {
@@ -613,5 +645,34 @@ describe('classToCollection', () => {
     } else {
       expect(classToCollection(cls).vectorizers).toEqual(want);
     }
+  });
+
+  it('should parse the tokenizer user dictionaries of a class', () => {
+    const userDicts = [
+      {
+        tokenizer: 'kagome_ja',
+        replacements: [
+          { source: 'Weaviate', target: 'We Aviate' },
+          { source: '東京スカイツリー', target: '東京 スカイツリー' },
+        ],
+      },
+      { tokenizer: 'kagome_kr', replacements: [{ source: '위비에이트', target: '위비 에이트' }] },
+    ];
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict: userDicts },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toEqual(userDicts);
+  });
+
+  it.each([
+    { name: 'omitted', tokenizerUserDict: undefined },
+    { name: 'empty', tokenizerUserDict: [] },
+  ])('should parse a $name tokenizerUserDict as undefined', ({ tokenizerUserDict }) => {
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toBeUndefined();
   });
 });
