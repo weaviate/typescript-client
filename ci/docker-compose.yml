@@ -33,6 +33,9 @@ services:
       DEFAULT_VECTOR_INDEX: "hfresh"
       OBJECTS_TTL_DELETE_SCHEDULE: "@hourly"
       GRPC_WEB_ENABLED: "true"
+      # kagome_ja/kagome_kr properties are rejected unless their tokenizer is enabled (tokenizer user dictionary tests)
+      ENABLE_TOKENIZER_KAGOME_JA: "true"
+      ENABLE_TOKENIZER_KAGOME_KR: "true"
   contextionary:
     environment:
       OCCURRENCE_WEIGHT_LINEAR_FACTOR: 0.75
