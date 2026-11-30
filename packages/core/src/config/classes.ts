@@ -142,7 +142,11 @@ export class MergeWithExisting {
     if (current === undefined) throw Error('Inverted index config is missing from the class schema.');
     if (update === undefined) return current;
     const { bm25, stopwords, ...rest } = update;
-    const merged = { ...current, ...rest };
+    // reconfigure.invertedIndex() sets every option, so unset ones arrive as `undefined`.
+    // Spreading those would drop the key from the PUT body, and the server clears fields
+    // missing from a schema update (e.g. stopwordPresets), so keep only the defined ones.
+    const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+    const merged = { ...current, ...defined };
     if (bm25 !== undefined) merged.bm25 = { ...current.bm25!, ...bm25 };
     if (stopwords !== undefined) merged.stopwords = { ...current.stopwords!, ...stopwords };
     return merged;

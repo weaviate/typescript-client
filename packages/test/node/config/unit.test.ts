@@ -1,7 +1,7 @@
 import { MergeWithExisting } from '@weaviate/core/config/classes.js';
 import { GenerativeCohereConfig, RerankerCohereConfig } from '@weaviate/core/config/types';
 import { classToCollection, makeVectorsConfig } from '@weaviate/core/config/utils.js';
-import { configure } from '@weaviate/core/configure';
+import { configure, reconfigure } from '@weaviate/core/configure';
 import {
   WeaviateClass,
   WeaviateInvertedIndexConfig,
@@ -164,6 +164,18 @@ describe('Unit testing of the MergeWithExisting class', () => {
         removals: ['baz'],
       },
     });
+  });
+
+  it('should keep existing invertedIndex fields that reconfigure.invertedIndex leaves unset', () => {
+    // reconfigure.invertedIndex() returns every option, unset ones as undefined. Merging those
+    // used to drop the keys from the PUT body, and the server then cleared them.
+    const merged = MergeWithExisting.invertedIndex(
+      deepCopy({ ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] } }),
+      reconfigure.invertedIndex({ cleanupIntervalSeconds: 62 })
+    );
+    expect(merged.stopwordPresets).toEqual({ fr: ['le', 'la'] });
+    expect(merged.cleanupIntervalSeconds).toEqual(62);
+    expect(Object.values(merged).includes(undefined)).toBe(false);
   });
 
   it('should merge a no quantizer HNSW vectorIndexConfig with existing schema', () => {

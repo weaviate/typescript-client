@@ -1240,3 +1240,29 @@ describe('defaultVectorIndexType', () => {
     }
   });
 }, 120_000);
+
+requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  it('should keep stopwordPresets when an update leaves them unset', async () => {
+    const name = `ReconfigureKeepsStopwordPresets_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ stopwordPresets: { fr: ['le', 'la'] } }),
+      });
+      await collection.config.update({
+        invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      });
+      const config = await collection.config.get();
+      expect(config.invertedIndex.bm25.b).toEqual(0.7);
+      expect(config.invertedIndex.stopwordPresets).toEqual({ fr: ['le', 'la'] });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+});
