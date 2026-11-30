@@ -91,10 +91,10 @@ export interface DBUsers extends UsersBase {
   create: (userId: string, opts?: CreateUserOptions) => Promise<string>;
 
   /**
-   * Set the expiration of a 'db_user' user's API key. Requires Weaviate 1.41.0+.
+   * Set when a 'db_user' user expires. Requires Weaviate 1.41.0+ and a license key on the server.
    *
    * @param {string} userId The ID of the user.
-   * @param {Date | null} expiresAt When the API key expires, or `null` for a key that never expires.
+   * @param {Date | null} expiresAt When the user expires, or `null` for a user that never expires.
    * @returns {Promise<void>} A promise that resolves when the expiration is updated.
    */
   updateUserExpiration: (userId: string, expiresAt: Date | null) => Promise<void>;
@@ -108,7 +108,7 @@ export interface DBUsers extends UsersBase {
   delete: (userId: string) => Promise<boolean>;
 
   /**
-   * Rotate the API key of a 'db_user' user. The old API key becomes invalid.
+   * Rotate the API key of a 'db_user' user. The old API key becomes invalid. The user's expiration is unchanged.
    * API keys of 'db_env_user' users are defined in the server's environment
    * and cannot be modified programmatically.
    *
@@ -202,15 +202,18 @@ const db = (connection: ConnectionREST, dbVersionSupport: DbVersionSupport): DBU
     revokeRoles: (roleNames: string | string[], userId: string) =>
       ns.revokeRoles(roleNames, userId, { userType: 'db' }),
 
-    create: (userId: string, opts?: CreateUserOptions) =>
-      (opts?.expiresAt === undefined ? Promise.resolve() : requireUserExpiration())
-        .then(() =>
-          connection.postReturn<WeaviateDBUserCreateRequest | null, APIKeyResponse>(
-            `/users/db/${encodeURIComponent(userId)}`,
-            opts?.expiresAt === undefined ? null : { expiresAt: opts.expiresAt.toISOString() }
-          )
-        )
-        .then((resp) => resp.apikey),
+    create: async (userId: string, opts?: CreateUserOptions) => {
+      let body: WeaviateDBUserCreateRequest | null = null;
+      if (opts?.expiresAt !== undefined) {
+        await requireUserExpiration();
+        body = { expiresAt: opts.expiresAt.toISOString() };
+      }
+      const { apikey } = await connection.postReturn<WeaviateDBUserCreateRequest | null, APIKeyResponse>(
+        `/users/db/${encodeURIComponent(userId)}`,
+        body
+      );
+      return apikey;
+    },
     updateUserExpiration: (userId: string, expiresAt: Date | null) =>
       requireUserExpiration().then(() => {
         const body: WeaviateDBUserExpirationRequest =

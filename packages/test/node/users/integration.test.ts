@@ -229,7 +229,7 @@ requireAtLeast(1, 29, 0).describe('Integration testing of the users namespace', 
       // Needs a license key on the server.
       const licensed = it.skipIf(!process.env.WEAVIATE_LICENSE_KEY);
 
-      licensed('should set, update and clear the expiration of a user', async () => {
+      licensed('should set, keep on key rotation, update and clear the expiration of a user', async () => {
         const admin = await makeClient('admin-key');
         const day = 24 * 60 * 60 * 1000;
         const inOneDay = new Date(Date.now() + day);
@@ -239,6 +239,9 @@ requireAtLeast(1, 29, 0).describe('Integration testing of the users namespace', 
         expect(listed?.expiresAt).toEqual(inOneDay);
         const eve = await makeClient(key);
         await expect(eve.users.getMyUser()).resolves.toHaveProperty('expiresAt', inOneDay);
+
+        await admin.users.db.rotateKey('expiring-eve');
+        await expect(admin.users.db.byName('expiring-eve')).resolves.toHaveProperty('expiresAt', inOneDay);
 
         const inTwoDays = new Date(Date.now() + 2 * day);
         await admin.users.db.updateUserExpiration('expiring-eve', inTwoDays);
