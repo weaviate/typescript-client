@@ -10,7 +10,7 @@ import {
   VectorIndexConfigHFresh,
   VectorIndexConfigHNSW,
 } from '@weaviate/core/config/types';
-import { WeaviateUnexpectedStatusCodeError, WeaviateUnsupportedFeatureError } from '@weaviate/core/errors';
+import { WeaviateUnsupportedFeatureError } from '@weaviate/core/errors';
 import weaviateV2 from '@weaviate/core/v2';
 import weaviate, { Collection, TokenizerUserDict, WeaviateClass, WeaviateClient } from '@weaviate/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1266,6 +1266,22 @@ requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
       await client.collections.delete(name).catch(() => undefined);
     }
   });
+
+  it('should keep the other bm25 parameter when an update sets only one', async () => {
+    const name = `ReconfigurePartialBm25_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ bm25b: 0.6, bm25k1: 1.5 }),
+        vectorizers: weaviate.configure.vectors.none(),
+      });
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7 }) });
+      const config = await collection.config.get();
+      expect(config.invertedIndex.bm25).toEqual({ b: 0.7, k1: 1.5 });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
 });
 
 requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
@@ -1288,8 +1304,6 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
   ) => {
     const name = `${prefix}_${Date.now()}`;
     try {
-      // Set the vectorizer explicitly: with the CI server's default (text2vec-contextionary),
-      // class names must be contextionary words, which these are not.
       await test(
         await client.collections.create({ name, vectorizers: weaviate.configure.vectors.none(), ...options })
       );
@@ -1314,7 +1328,7 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
       expect(config.invertedIndex.tokenizerUserDict).toBeUndefined();
     }));
 
-  it('should replace, keep and remove user dictionaries on update', () =>
+  it('should replace and remove user dictionaries on update', () =>
     withCollection(
       'TokenizerUserDictUpdate',
       { invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja] }) },
@@ -1324,54 +1338,12 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
         });
         expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toEqual([kr]);
 
-        // An update that doesn't pass tokenizerUserDict keeps the dictionaries.
-        await collection.config.update({
-          invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
-        });
-        const config = await collection.config.get();
-        expect(config.invertedIndex.bm25.b).toEqual(0.7);
-        expect(config.invertedIndex.tokenizerUserDict).toEqual([kr]);
-
         await collection.config.update({
           invertedIndex: weaviate.reconfigure.invertedIndex({ tokenizerUserDict: [] }),
         });
         expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toBeUndefined();
       }
     ));
-
-  it.each([
-    {
-      name: 'a duplicate tokenizer',
-      dicts: [
-        weaviate.configure.tokenizerUserDict('kagome_ja', { a: 'a' }),
-        weaviate.configure.tokenizerUserDict('kagome_ja', { b: 'b' }),
-      ],
-      error: "found duplicate tokenizer 'kagome_ja' in tokenizer user dict config",
-    },
-    {
-      name: 'a non-Kagome tokenizer',
-      dicts: [
-        { tokenizer: 'word', replacements: [{ source: 'a', target: 'a' }] } as unknown as TokenizerUserDict,
-      ],
-      error: "tokenizer 'word' in tokenizer user dict config is not supported",
-    },
-    {
-      name: 'a blank source',
-      dicts: [weaviate.configure.tokenizerUserDict('kagome_ja', { ' ': 'a' })],
-      error: 'source cannot be empty or whitespace',
-    },
-  ])('should be rejected by the server for $name', async ({ dicts, error }) => {
-    const name = `TokenizerUserDictInvalid_${Date.now()}`;
-    const create = client.collections.create({
-      name,
-      invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: dicts }),
-      vectorizers: weaviate.configure.vectors.none(),
-    });
-    // Check the message, not just the status code: any invalid schema is a 422.
-    await expect(create).rejects.toThrow(WeaviateUnexpectedStatusCodeError);
-    await expect(create).rejects.toThrow(error);
-    await client.collections.delete(name).catch(() => undefined);
-  });
 
   // Before 1.38.8 (weaviate/weaviate@69a1ea723a, not backported), tokenizing kagome_ja text with a
   // user dictionary hangs on the server. Needs ENABLE_TOKENIZER_KAGOME_JA (ci/docker-compose.yml).

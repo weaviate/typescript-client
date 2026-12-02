@@ -31,11 +31,10 @@ import { parseWithDefault } from './parsing.js';
  * option of `configure.invertedIndex` or `reconfigure.invertedIndex`. The dictionary applies to every
  * property of the collection that uses the given tokenizer, both when indexing and when searching.
  *
- * Requires Weaviate >= 1.34.1. On Weaviate < 1.38.8, inserting or searching `kagome_ja` text in a
- * collection with a `kagome_ja` user dictionary hangs on the server, so use 1.38.8 or later with `kagome_ja`.
+ * Requires Weaviate >= 1.34.1. Use Weaviate >= 1.38.8 for `kagome_ja`.
  *
  * @param {TokenizerUserDictTokenizer} tokenizer The tokenizer the dictionary applies to: `kagome_ja` or `kagome_kr`. A collection can have at most one dictionary per tokenizer.
- * @param {Record<string, string>} replacements Maps each string the tokenizer should recognize (the source) to how it is split into tokens, as space-separated words (the target). For example, `{ Weaviate: 'We Aviate' }` makes `Weaviate` yield the tokens `We` and `Aviate`, and `{ 'Semi Technologies': 'SemiTechnologies' }` makes `Semi Technologies` a single token. Sources must not be empty or whitespace.
+ * @param {Record<string, string>} replacements Maps each string the tokenizer should recognize (the source) to how it is split into tokens, as space-separated words (the target). For example, `{ Weaviate: 'We Aviate' }` makes `Weaviate` yield the tokens `We` and `Aviate`. Sources must not be empty or whitespace.
  * @returns {TokenizerUserDict} The user dictionary.
  */
 const tokenizerUserDict = (

@@ -178,6 +178,15 @@ describe('Unit testing of the MergeWithExisting class', () => {
     expect(Object.values(merged).includes(undefined)).toBe(false);
   });
 
+  it('should keep existing bm25 and stopwords fields that a partial reconfigure leaves unset', () => {
+    const merged = MergeWithExisting.invertedIndex(
+      deepCopy({ ...invertedIndex, stopwords: { preset: 'en', additions: ['x'] } }),
+      reconfigure.invertedIndex({ bm25b: 0.7, stopwordsRemovals: ['a'] })
+    );
+    expect(merged.bm25).toEqual({ b: 0.7, k1: 1.3 });
+    expect(merged.stopwords).toEqual({ preset: 'en', additions: ['x'], removals: ['a'] });
+  });
+
   const jaUserDict = { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] };
   const krUserDict = {
     tokenizer: 'kagome_kr',
