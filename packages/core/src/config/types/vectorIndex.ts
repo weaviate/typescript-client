@@ -119,7 +119,7 @@ export type PQEncoderDistribution = 'log-normal' | 'normal';
 
 export type VectorIndexType = 'hnsw' | 'hfresh' | 'flat' | 'dynamic' | string;
 
-export type VectorIndexFilterStrategy = 'sweeping' | 'acorn';
+export type VectorIndexFilterStrategy = 'sweeping' | 'acorn' | 'pathseer';
 
 export type VectorIndexConfig =
   | VectorIndexConfigHNSW

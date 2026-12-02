@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 /* eslint-disable @typescript-eslint/no-non-null-asserted-optional-chain */
 /* eslint-disable no-await-in-loop */
+import { BackupCreateArgs } from '@weaviate/core/backup/types';
 import { WeaviateBackupFailed } from '@weaviate/core/errors';
 import { Backend } from '@weaviate/core/v2/backup';
 import weaviate, { Collection, WeaviateClient } from '@weaviate/node';
@@ -316,6 +317,27 @@ describe('Integration testing of backups', () => {
         })
       ).rejects.toThrow(/could not fetch base backup/);
     });
+  });
+
+  // The CI backup server has no RBAC, DB users or dedupe flag, so it rejects each option it receives.
+  requireAtLeast(1, 40, 0).it.each<{ name: string; args: Partial<BackupCreateArgs>; error: RegExp }>([
+    { name: 'includeRoles', args: { includeRoles: ['custom-*'] }, error: /RBAC is not enabled/ },
+    { name: 'includeUsers', args: { includeUsers: ['alice'] }, error: /dynamic DB users are not enabled/ },
+    {
+      name: 'dedupeReplicas',
+      args: { config: { dedupeReplicas: true } },
+      error: /dedupeReplicas is not enabled on this cluster/,
+    },
+  ])('sends $name to the server', async ({ args, error }) => {
+    const client = await clientPromise;
+    await expect(
+      client.backup.create({
+        backupId: randomBackupId(),
+        backend: 'filesystem',
+        includeCollections: ['TestBackupCollection'],
+        ...args,
+      })
+    ).rejects.toThrow(error);
   });
 
   function randomBackupId() {

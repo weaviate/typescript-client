@@ -206,6 +206,24 @@ describe('Testing of the collection.config namespace', () => {
     expect(config.vectorizers.default.vectorizer.name).toEqual('none');
   });
 
+  requireAtLeast(1, 40, 0).it(
+    'should create and get a collection with the pathseer filter strategy',
+    async () => {
+      const collectionName = 'TestCollectionConfigPathseer';
+      afters.push(() => client.collections.delete(collectionName));
+      const collection = await client.collections.create({
+        name: collectionName,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({ filterStrategy: 'pathseer' }),
+        }),
+      });
+      const config = await collection.config.get();
+      expect((config.vectorizers.default.indexConfig as VectorIndexConfigHNSW).filterStrategy).toEqual(
+        'pathseer'
+      );
+    }
+  );
+
   requireAtLeast(1, 32, 0).it('should be able to get the config of a collection with hnsw-rq', async () => {
     const collectionName = 'TestCollectionConfigGetHNSWPlusRQ';
     afters.push(() => client.collections.delete(collectionName));

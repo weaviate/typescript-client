@@ -40,6 +40,15 @@ export type BackupConfigCreate = {
   compressionLevel?: BackupCompressionLevel;
   /** The percentage of CPU to use for the backup creation job. */
   cpuPercentage?: number;
+  /**
+   * Archive in-sync replicated shards once instead of on every replica. Requires Weaviate 1.40.0.
+   * The server needs async replication, `BACKUP_DEDUPE_ENABLED=true` and a license key.
+   */
+  dedupeReplicas?: boolean;
+  /**
+   * Whole seconds, 1 to 600. When omitted, the server's `BACKUP_DEDUPE_CONVERGENCE_TIMEOUT` applies. Only used with `dedupeReplicas`.
+   */
+  dedupeConvergenceTimeoutSeconds?: number;
 };
 
 /** Configuration options available when restoring a backup */
@@ -70,6 +79,16 @@ export type BackupArgs<C extends BackupConfigCreate | BackupConfigRestore> = {
 export type BackupCreateArgs = BackupArgs<BackupConfigCreate> & {
   /** The ID of an existing backup to build a file-based incremental backup on. */
   incrementalBaseBackupId?: string;
+  /**
+   * The RBAC roles to include. Accepts `*` and `?` wildcards. Built-in roles cannot be selected.
+   * Omit to back up all roles. Pass `[]` to back up none. Requires Weaviate 1.40.0.
+   */
+  includeRoles?: string[];
+  /**
+   * The dynamic DB users to include. Accepts `*` and `?` wildcards.
+   * Omit to back up all users. Pass `[]` to back up none. Requires Weaviate 1.40.0.
+   */
+  includeUsers?: string[];
 };
 
 /** The arguments required to get the status of a backup. */
