@@ -129,7 +129,7 @@ const configure = {
   }): InvertedIndexConfigCreate => {
     return {
       bm25:
-        options.bm25b || options.bm25k1
+        options.bm25b !== undefined || options.bm25k1 !== undefined
           ? {
               b: options.bm25b,
               k1: options.bm25k1,
@@ -282,7 +282,7 @@ const reconfigure = {
   }): InvertedIndexConfigUpdate => {
     return {
       bm25:
-        options.bm25b || options.bm25k1
+        options.bm25b !== undefined || options.bm25k1 !== undefined
           ? {
               b: options.bm25b,
               k1: options.bm25k1,

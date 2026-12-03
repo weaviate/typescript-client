@@ -1377,12 +1377,19 @@ requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
     try {
       const collection = await client.collections.create({
         name,
-        invertedIndex: weaviate.configure.invertedIndex({ bm25b: 0.6, bm25k1: 1.5 }),
+        invertedIndex: weaviate.configure.invertedIndex({ bm25b: 0 }),
         vectorizers: weaviate.configure.vectors.none(),
       });
+      expect((await collection.config.get()).invertedIndex.bm25.b).toEqual(0);
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25k1: 1.5 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
+
       await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7 }) });
-      const config = await collection.config.get();
-      expect(config.invertedIndex.bm25).toEqual({ b: 0.7, k1: 1.5 });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0.7, k1: 1.5 });
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
     } finally {
       await client.collections.delete(name).catch(() => undefined);
     }
@@ -1450,8 +1457,8 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
       }
     ));
 
-  // Before 1.38.8 (weaviate/weaviate@69a1ea723a, not backported), tokenizing kagome_ja text with a
-  // user dictionary hangs on the server. Needs ENABLE_TOKENIZER_KAGOME_JA (ci/docker-compose.yml).
+  // Before 1.38.8, tokenizing kagome_ja text with a user dictionary hangs on the server.
+  // Needs ENABLE_TOKENIZER_KAGOME_JA (ci/docker-compose.yml).
   requireAtLeast(1, 38, 8).it(
     'should apply the dictionary when indexing and searching kagome_ja text',
     async () => {

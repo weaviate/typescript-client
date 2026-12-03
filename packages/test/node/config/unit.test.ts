@@ -170,57 +170,58 @@ describe('Unit testing of the MergeWithExisting class', () => {
     });
   });
 
-  it('should keep existing invertedIndex fields that reconfigure.invertedIndex leaves unset', () => {
-    // reconfigure.invertedIndex() returns every option, unset ones as undefined. Merging those
-    // used to drop the keys from the PUT body, and the server then cleared them.
-    const merged = MergeWithExisting.invertedIndex(
-      deepCopy({ ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] } }),
-      reconfigure.invertedIndex({ cleanupIntervalSeconds: 62 })
-    );
-    expect(merged.stopwordPresets).toEqual({ fr: ['le', 'la'] });
-    expect(merged.cleanupIntervalSeconds).toEqual(62);
-    expect(Object.values(merged).includes(undefined)).toBe(false);
-  });
-
-  it('should keep existing bm25 and stopwords fields that a partial reconfigure leaves unset', () => {
-    const merged = MergeWithExisting.invertedIndex(
-      deepCopy({ ...invertedIndex, stopwords: { preset: 'en', additions: ['x'] } }),
-      reconfigure.invertedIndex({ bm25b: 0.7, stopwordsRemovals: ['a'] })
-    );
-    expect(merged.bm25).toEqual({ b: 0.7, k1: 1.3 });
-    expect(merged.stopwords).toEqual({ preset: 'en', additions: ['x'], removals: ['a'] });
-  });
-
   const jaUserDict = { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] };
   const krUserDict = {
     tokenizer: 'kagome_kr',
     replacements: [{ source: '위비에이트', target: '위비 에이트' }],
   };
 
-  it('should replace the existing tokenizerUserDict with the updated one', () => {
-    const merged = MergeWithExisting.invertedIndex(
-      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
-      reconfigure.invertedIndex({
+  // toStrictEqual also fails on keys left as undefined, which would drop them from the PUT body.
+  it.each([
+    {
+      name: 'a partial update',
+      current: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] } },
+      update: reconfigure.invertedIndex({ cleanupIntervalSeconds: 62 }),
+      want: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] }, cleanupIntervalSeconds: 62 },
+    },
+    {
+      name: 'a partial bm25 and stopwords update',
+      current: { ...invertedIndex, stopwords: { preset: 'en', additions: ['x'] } },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, stopwordsRemovals: ['a'] }),
+      want: {
+        ...invertedIndex,
+        bm25: { b: 0.7, k1: 1.3 },
+        stopwords: { preset: 'en', additions: ['x'], removals: ['a'] },
+      },
+    },
+    {
+      name: 'bm25 b set to 0',
+      current: invertedIndex,
+      update: reconfigure.invertedIndex({ bm25b: 0 }),
+      want: { ...invertedIndex, bm25: { b: 0, k1: 1.3 } },
+    },
+    {
+      name: 'a new tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({
         tokenizerUserDict: [reconfigure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' })],
-      })
-    );
-    expect(merged.tokenizerUserDict).toEqual([krUserDict]);
-  });
-
-  it('should keep the existing tokenizerUserDict when an update leaves it unset', () => {
-    const merged = MergeWithExisting.invertedIndex(
-      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
-      reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 })
-    );
-    expect(merged.tokenizerUserDict).toEqual([jaUserDict]);
-  });
-
-  it('should send an empty tokenizerUserDict to remove the dictionaries', () => {
-    const merged = MergeWithExisting.invertedIndex(
-      deepCopy({ ...invertedIndex, tokenizerUserDict: [jaUserDict] }),
-      reconfigure.invertedIndex({ tokenizerUserDict: [] })
-    );
-    expect(merged.tokenizerUserDict).toEqual([]);
+      }),
+      want: { ...invertedIndex, tokenizerUserDict: [krUserDict] },
+    },
+    {
+      name: 'tokenizerUserDict left unset',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      want: { ...invertedIndex, bm25: { b: 0.7, k1: 1.1 }, tokenizerUserDict: [jaUserDict] },
+    },
+    {
+      name: 'an empty tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ tokenizerUserDict: [] }),
+      want: { ...invertedIndex, tokenizerUserDict: [] },
+    },
+  ])('should merge an invertedIndex update with $name', ({ current, update, want }) => {
+    expect(MergeWithExisting.invertedIndex(deepCopy(current), update)).toStrictEqual(want);
   });
 
   it('should merge a no quantizer HNSW vectorIndexConfig with existing schema', () => {

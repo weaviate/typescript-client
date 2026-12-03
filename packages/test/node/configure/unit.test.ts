@@ -78,7 +78,6 @@ describe('Unit testing of the configure & reconfigure factory classes', () => {
       })
     ).toEqual<TokenizerUserDict>({
       tokenizer: 'kagome_ja',
-      // Entries keep the map's insertion order.
       replacements: [
         { source: 'Weaviate', target: 'We Aviate' },
         { source: '東京スカイツリー', target: '東京 スカイツリー' },
