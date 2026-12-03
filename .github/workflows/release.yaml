@@ -52,7 +52,7 @@ jobs:
             echo "Tag $TAG points at $sha, but Main ran on $HEAD_SHA"
             exit 1
           fi
-          status=$(gh api "repos/$REPO/compare/$sha...main" --jq .status)
+          status=$(gh api "repos/$REPO/compare/$sha...refs/heads/main" --jq .status)
           if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
             echo "Tagged commit $sha is not on main ($status)"
             exit 1
