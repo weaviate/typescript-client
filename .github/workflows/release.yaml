@@ -12,16 +12,41 @@ on:
 permissions: {}
 
 jobs:
-  # One job, so a re-run re-checks before it publishes.
-  publish:
-    name: Publish to npm
-    # Only final vX.Y.Z tags. Other tags such as v3.15.3-wc never ask for approval.
+  # Only final vX.Y.Z tags. Other tags such as v3.15.3-wc or vtest never ask for approval.
+  check-tag:
+    name: Check Tag
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.path == '.github/workflows/main.yaml' &&
       startsWith(github.event.workflow_run.head_branch, 'v') &&
       !contains(github.event.workflow_run.head_branch, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      release: ${{ steps.tag.outputs.release }}
+    env:
+      # The pusher picks the tag name: pass it via env, never into the script.
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      # Succeeds either way, so a non-release tag shows a skipped publish, not a failed run.
+      - name: Check the tag name
+        id: tag
+        run: |
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag: $TAG"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not a release tag, skipping: $TAG"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # One job, so a re-run re-checks before it publishes.
+  publish:
+    name: Publish to npm
+    needs: [check-tag]
+    if: needs.check-tag.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Waits for a second person's approval.
@@ -80,6 +105,22 @@ jobs:
             echo "npm $v is older than 11.5.1 and cannot use Trusted Publishing"
             exit 1
           fi
+
+      # Approving an older release after a newer one would move latest and the docs back.
+      - name: Check the version is not older than latest
+        run: |
+          version="${TAG#v}"
+          for name in core node web; do
+            latest=$(npm view "@weaviate/$name" dist-tags.latest)
+            if [ -z "$latest" ]; then
+              echo "No latest dist-tag found for @weaviate/$name"
+              exit 1
+            fi
+            if ! printf '%s\n' "$latest" "$version" | sort -V -C; then
+              echo "@weaviate/$name: publishing $version would move latest back from $latest to $version and overwrite the docs"
+              exit 1
+            fi
+          done
 
       # The tagged commit's own main.yaml built these files, so ask npm
       # what it would publish, not the tag or the filename.
