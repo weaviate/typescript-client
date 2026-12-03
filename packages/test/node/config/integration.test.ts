@@ -13,7 +13,7 @@ import {
 } from '@weaviate/core/config/types';
 import { WeaviateUnsupportedFeatureError } from '@weaviate/core/errors';
 import weaviateV2 from '@weaviate/core/v2';
-import weaviate, { WeaviateClass, WeaviateClient } from '@weaviate/node';
+import weaviate, { Collection, TokenizerUserDict, WeaviateClass, WeaviateClient } from '@weaviate/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { requireAtLeast } from '../../version';
 
@@ -1345,3 +1345,141 @@ describe('defaultVectorIndexType', () => {
     }
   });
 }, 120_000);
+
+requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  it('should keep stopwordPresets when an update leaves them unset', async () => {
+    const name = `ReconfigureKeepsStopwordPresets_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ stopwordPresets: { fr: ['le', 'la'] } }),
+        vectorizers: weaviate.configure.vectors.none(),
+      });
+      await collection.config.update({
+        invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      });
+      const config = await collection.config.get();
+      expect(config.invertedIndex.bm25.b).toEqual(0.7);
+      expect(config.invertedIndex.stopwordPresets).toEqual({ fr: ['le', 'la'] });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+
+  it('should keep the other bm25 parameter when an update sets only one', async () => {
+    const name = `ReconfigurePartialBm25_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ bm25b: 0 }),
+        vectorizers: weaviate.configure.vectors.none(),
+      });
+      expect((await collection.config.get()).invertedIndex.bm25.b).toEqual(0);
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25k1: 1.5 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0.7, k1: 1.5 });
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+});
+
+requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  const ja = weaviate.configure.tokenizerUserDict('kagome_ja', {
+    Weaviate: 'We Aviate',
+    東京スカイツリー: '東京 スカイツリー',
+  });
+  const kr = weaviate.configure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' });
+
+  const withCollection = async (
+    prefix: string,
+    options: Omit<Parameters<WeaviateClient['collections']['create']>[0], 'name'>,
+    test: (collection: Collection) => Promise<void>
+  ) => {
+    const name = `${prefix}_${Date.now()}`;
+    try {
+      await test(
+        await client.collections.create({ name, vectorizers: weaviate.configure.vectors.none(), ...options })
+      );
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  };
+
+  it('should create a collection with user dictionaries for both Kagome tokenizers', () =>
+    withCollection(
+      'TokenizerUserDictCreate',
+      { invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja, kr] }) },
+      async (collection) => {
+        const config = await collection.config.get();
+        expect(config.invertedIndex.tokenizerUserDict).toEqual<TokenizerUserDict[]>([ja, kr]);
+      }
+    ));
+
+  it('should not report user dictionaries for a collection without them', () =>
+    withCollection('TokenizerUserDictAbsent', {}, async (collection) => {
+      const config = await collection.config.get();
+      expect(config.invertedIndex.tokenizerUserDict).toBeUndefined();
+    }));
+
+  it('should replace and remove user dictionaries on update', () =>
+    withCollection(
+      'TokenizerUserDictUpdate',
+      { invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja] }) },
+      async (collection) => {
+        await collection.config.update({
+          invertedIndex: weaviate.reconfigure.invertedIndex({ tokenizerUserDict: [kr] }),
+        });
+        expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toEqual([kr]);
+
+        await collection.config.update({
+          invertedIndex: weaviate.reconfigure.invertedIndex({ tokenizerUserDict: [] }),
+        });
+        expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toBeUndefined();
+      }
+    ));
+
+  // Before 1.38.8, tokenizing kagome_ja text with a user dictionary hangs on the server.
+  // Needs ENABLE_TOKENIZER_KAGOME_JA (ci/docker-compose.yml).
+  requireAtLeast(1, 38, 8).it(
+    'should apply the dictionary when indexing and searching kagome_ja text',
+    async () => {
+      const properties = [
+        { name: 'title', dataType: 'text' as const, tokenization: weaviate.configure.tokenization.KAGOME_JA },
+      ];
+      // "Weaviate" is a single token by default; the dictionary splits it into "We" and "Aviate".
+      // The /tokenize endpoints ignore per-collection dictionaries, so search is the signal.
+      await withCollection('TokenizerUserDictPlain', { properties }, async (plain) => {
+        await withCollection(
+          'TokenizerUserDictSearch',
+          { properties, invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja] }) },
+          async (withDict) => {
+            await plain.data.insert({ title: 'Weaviate' });
+            await withDict.data.insert({ title: 'Weaviate' });
+            expect((await plain.query.bm25('Aviate')).objects).toHaveLength(0);
+            expect((await withDict.query.bm25('Aviate')).objects).toHaveLength(1);
+            expect((await withDict.query.bm25('Weaviate')).objects).toHaveLength(1);
+          }
+        );
+      });
+    }
+  );
+});

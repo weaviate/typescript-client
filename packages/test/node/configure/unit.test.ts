@@ -25,6 +25,7 @@ import {
   RerankerTransformersConfig,
   RerankerVoyageAIConfig,
   ShardingConfigCreate,
+  TokenizerUserDict,
   VectorConfigCreate,
   VectorIndexConfigDynamicCreate,
   VectorIndexConfigFlatCreate,
@@ -67,6 +68,53 @@ describe('Unit testing of the configure & reconfigure factory classes', () => {
         removals: ['c', 'd'],
       },
     });
+  });
+
+  it('should create a tokenizer user dictionary from a source-to-target map', () => {
+    expect(
+      configure.tokenizerUserDict('kagome_ja', {
+        Weaviate: 'We Aviate',
+        東京スカイツリー: '東京 スカイツリー',
+      })
+    ).toEqual<TokenizerUserDict>({
+      tokenizer: 'kagome_ja',
+      replacements: [
+        { source: 'Weaviate', target: 'We Aviate' },
+        { source: '東京スカイツリー', target: '東京 スカイツリー' },
+      ],
+    });
+    expect(reconfigure.tokenizerUserDict).toBe(configure.tokenizerUserDict);
+  });
+
+  it('should create the correct InvertedIndexConfig type with tokenizer user dictionaries', () => {
+    const config = configure.invertedIndex({
+      tokenizerUserDict: [
+        configure.tokenizerUserDict('kagome_ja', { Weaviate: 'We Aviate' }),
+        configure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' }),
+      ],
+    });
+    // The create body is sent as-is, so this is the wire format.
+    expect(JSON.parse(JSON.stringify(config))).toEqual({
+      tokenizerUserDict: [
+        { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] },
+        { tokenizer: 'kagome_kr', replacements: [{ source: '위비에이트', target: '위비 에이트' }] },
+      ],
+    });
+  });
+
+  it('should leave tokenizerUserDict out of the InvertedIndexConfig when unset', () => {
+    expect(
+      JSON.parse(JSON.stringify(configure.invertedIndex({ bm25b: 0.5, bm25k1: 1.5 })))
+    ).not.toHaveProperty('tokenizerUserDict');
+  });
+
+  it('should create the correct InvertedIndexConfigUpdate type with tokenizer user dictionaries', () => {
+    const update = reconfigure.invertedIndex({
+      tokenizerUserDict: [reconfigure.tokenizerUserDict('kagome_ja', { Weaviate: 'We Aviate' })],
+    });
+    expect(update.tokenizerUserDict).toEqual<TokenizerUserDict[]>([
+      { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] },
+    ]);
   });
 
   it('should create the correct MultiTenancyConfig type with defaults', () => {

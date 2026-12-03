@@ -170,6 +170,60 @@ describe('Unit testing of the MergeWithExisting class', () => {
     });
   });
 
+  const jaUserDict = { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] };
+  const krUserDict = {
+    tokenizer: 'kagome_kr',
+    replacements: [{ source: '위비에이트', target: '위비 에이트' }],
+  };
+
+  // toStrictEqual also fails on keys left as undefined, which would drop them from the PUT body.
+  it.each([
+    {
+      name: 'a partial update',
+      current: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] } },
+      update: reconfigure.invertedIndex({ cleanupIntervalSeconds: 62 }),
+      want: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] }, cleanupIntervalSeconds: 62 },
+    },
+    {
+      name: 'a partial bm25 and stopwords update',
+      current: { ...invertedIndex, stopwords: { preset: 'en', additions: ['x'] } },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, stopwordsRemovals: ['a'] }),
+      want: {
+        ...invertedIndex,
+        bm25: { b: 0.7, k1: 1.3 },
+        stopwords: { preset: 'en', additions: ['x'], removals: ['a'] },
+      },
+    },
+    {
+      name: 'bm25 b set to 0',
+      current: invertedIndex,
+      update: reconfigure.invertedIndex({ bm25b: 0 }),
+      want: { ...invertedIndex, bm25: { b: 0, k1: 1.3 } },
+    },
+    {
+      name: 'a new tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({
+        tokenizerUserDict: [reconfigure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' })],
+      }),
+      want: { ...invertedIndex, tokenizerUserDict: [krUserDict] },
+    },
+    {
+      name: 'tokenizerUserDict left unset',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      want: { ...invertedIndex, bm25: { b: 0.7, k1: 1.1 }, tokenizerUserDict: [jaUserDict] },
+    },
+    {
+      name: 'an empty tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ tokenizerUserDict: [] }),
+      want: { ...invertedIndex, tokenizerUserDict: [] },
+    },
+  ])('should merge an invertedIndex update with $name', ({ current, update, want }) => {
+    expect(MergeWithExisting.invertedIndex(deepCopy(current), update)).toStrictEqual(want);
+  });
+
   it('should merge a no quantizer HNSW vectorIndexConfig with existing schema', () => {
     const merged = MergeWithExisting.vectors(deepCopy(hnswVectorConfig), [
       {
@@ -644,6 +698,35 @@ describe('classToCollection', () => {
     } else {
       expect(classToCollection(cls).vectorizers).toEqual(want);
     }
+  });
+
+  it('should parse the tokenizer user dictionaries of a class', () => {
+    const userDicts = [
+      {
+        tokenizer: 'kagome_ja',
+        replacements: [
+          { source: 'Weaviate', target: 'We Aviate' },
+          { source: '東京スカイツリー', target: '東京 スカイツリー' },
+        ],
+      },
+      { tokenizer: 'kagome_kr', replacements: [{ source: '위비에이트', target: '위비 에이트' }] },
+    ];
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict: userDicts },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toEqual(userDicts);
+  });
+
+  it.each([
+    { name: 'omitted', tokenizerUserDict: undefined },
+    { name: 'empty', tokenizerUserDict: [] },
+  ])('should parse a $name tokenizerUserDict as undefined', ({ tokenizerUserDict }) => {
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toBeUndefined();
   });
 
   it.each([undefined, -1, 2.5])('should parse a quantizer with rescoreFactor %s', (rescoreFactor) => {

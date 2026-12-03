@@ -34,6 +34,10 @@ import {
   VectorIndexType,
 } from './types/index.js';
 
+// Skip undefined keys: the server clears fields missing from an update.
+const withoutUndefined = <T extends object>(obj: T): Partial<T> =>
+  Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+
 export class MergeWithExisting {
   static schema(current: WeaviateClass, update?: CollectionConfigUpdate<any>): WeaviateClass {
     if (update === undefined) return current;
@@ -142,9 +146,9 @@ export class MergeWithExisting {
     if (current === undefined) throw Error('Inverted index config is missing from the class schema.');
     if (update === undefined) return current;
     const { bm25, stopwords, ...rest } = update;
-    const merged = { ...current, ...rest };
-    if (bm25 !== undefined) merged.bm25 = { ...current.bm25!, ...bm25 };
-    if (stopwords !== undefined) merged.stopwords = { ...current.stopwords!, ...stopwords };
+    const merged = { ...current, ...withoutUndefined(rest) };
+    if (bm25 !== undefined) merged.bm25 = { ...current.bm25!, ...withoutUndefined(bm25) };
+    if (stopwords !== undefined) merged.stopwords = { ...current.stopwords!, ...withoutUndefined(stopwords) };
     return merged;
   }
 

@@ -52,6 +52,7 @@ import {
   SQConfig,
   ShardingConfig,
   TextAnalyzerConfig,
+  TokenizerUserDictTokenizer,
   VectorConfig,
   VectorDistance,
   VectorIndexConfigDynamic,
@@ -350,6 +351,18 @@ class ConfigMapping {
       removals: v.removals ? v.removals : [],
     };
   }
+  static tokenizerUserDict(
+    v?: NonNullable<WeaviateInvertedIndexConfig>['tokenizerUserDict']
+  ): InvertedIndexConfig['tokenizerUserDict'] {
+    // The server omits the field when no dictionary is set.
+    if (v === undefined || v.length === 0) return undefined;
+    return v.map((userDict) => ({
+      tokenizer: userDict.tokenizer as TokenizerUserDictTokenizer,
+      replacements: userDict.replacements
+        ? userDict.replacements.map(({ source, target }) => ({ source, target }))
+        : [],
+    }));
+  }
   static generative<G>(
     v?: WeaviateModuleConfig
   ): ModuleConfig<GenerativeSearch, GenerativeConfig> | undefined {
@@ -447,6 +460,7 @@ class ConfigMapping {
       cleanupIntervalSeconds: v.cleanupIntervalSeconds,
       stopwords: ConfigMapping.stopwords(v.stopwords),
       stopwordPresets: v.stopwordPresets,
+      tokenizerUserDict: ConfigMapping.tokenizerUserDict(v.tokenizerUserDict),
       indexNullState: v.indexNullState ? v.indexNullState : false,
       indexPropertyLength: v.indexPropertyLength ? v.indexPropertyLength : false,
       indexTimestamps: v.indexTimestamps ? v.indexTimestamps : false,
