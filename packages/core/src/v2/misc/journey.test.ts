@@ -93,9 +93,9 @@ describe('misc endpoints', () => {
       .openidConfigurationGetter()
       .do()
       .then((res: any) => {
-        expect(res.clientId).toEqual('Peuc12y02UA0eAED1dqSjE5HtGUrpBsx');
+        expect(res.clientId).toEqual('mock-oidc-test');
         expect(res.href).toContain('.well-known/openid-configuration');
-        expect(res.scopes).toEqual(['openid', 'email']);
+        expect(res.scopes).toEqual(['openid', 'groups']);
       });
   });
 });
