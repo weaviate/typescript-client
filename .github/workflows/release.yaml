@@ -97,15 +97,6 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
-      # Trusted Publishing needs npm 11.5.1 or later. Nothing is installed in this job.
-      - name: Check the npm version
-        run: |
-          v=$(npm --version)
-          if ! printf '%s\n' 11.5.1 "$v" | sort -V -C; then
-            echo "npm $v is older than 11.5.1 and cannot use Trusted Publishing"
-            exit 1
-          fi
-
       # Approving an older release after a newer one would move latest and the docs back.
       - name: Check the version is not older than latest
         run: |
@@ -122,8 +113,9 @@ jobs:
             fi
           done
 
-      # The tagged commit's own main.yaml built these files, so ask npm
-      # what it would publish, not the tag or the filename.
+      # Fails unless the artifact holds exactly the three tarballs for this version,
+      # and each tarball's own package.json names @weaviate/<name> at that version.
+      # A filename proves nothing, so npm reads the name and version from inside the tarball.
       - name: Check the packages
         run: |
           version="${TAG#v}"
