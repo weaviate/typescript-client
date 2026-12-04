@@ -127,10 +127,18 @@ export const backup = (connection: Connection, dbVersionSupport: DbVersionSuppor
       if (args.excludeCollections) {
         builder = builder.withExcludeClassNames(...args.excludeCollections);
       }
+      if (args.includeRoles !== undefined) {
+        builder = builder.withIncludeRoles(args.includeRoles);
+      }
+      if (args.includeUsers !== undefined) {
+        builder = builder.withIncludeUsers(args.includeUsers);
+      }
       if (args.config) {
         builder = builder.withConfig({
           CompressionLevel: args.config.compressionLevel,
           CPUPercentage: args.config.cpuPercentage,
+          dedupeReplicas: args.config.dedupeReplicas,
+          dedupeConvergenceTimeoutSeconds: args.config.dedupeConvergenceTimeoutSeconds,
         });
       }
       let res: BackupCreateResponse;

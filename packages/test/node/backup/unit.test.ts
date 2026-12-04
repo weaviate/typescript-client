@@ -1,5 +1,6 @@
 import { BackupStatus } from '@weaviate/core';
-import { WeaviateBackupCanceled } from '@weaviate/core/errors';
+import { BackupCreateArgs } from '@weaviate/core/backup/types';
+import { WeaviateBackupCanceled, WeaviateUnsupportedFeatureError } from '@weaviate/core/errors';
 import {
   HealthCheckRequest,
   HealthCheckResponse,
@@ -181,4 +182,87 @@ describe('Mock testing of backup cancellation', () => {
   });
 
   afterAll(() => mock.close());
+});
+
+describe('Mock testing of the backup create request body', () => {
+  type Mock = { client: WeaviateClient; bodies: any[]; close: () => Promise<unknown> };
+
+  const useCreateMock = async (version: string, httpPort: number, grpcPort: number): Promise<Mock> => {
+    const bodies: any[] = [];
+    const httpApp = express();
+    httpApp.use(express.json());
+    httpApp.get('/v1/meta', (req, res) => res.send({ version }));
+    httpApp.post(`/v1/backups/${BACKEND}`, (req, res: Response<BackupCreateResponse, any>) => {
+      bodies.push(req.body);
+      res.send({ id: req.body.id, backend: BACKEND, path: 'path/to/backup', status: 'STARTED' });
+    });
+    const grpc = createServer();
+    grpc.add(HealthDefinition, {
+      check: () =>
+        Promise.resolve(HealthCheckResponse.create({ status: HealthCheckResponse_ServingStatus.SERVING })),
+      watch: vi.fn(),
+    });
+    await grpc.listen(`localhost:${grpcPort}`);
+    const http = httpApp.listen(httpPort);
+    const client = await weaviate.connectToLocal({ port: httpPort, grpcPort });
+    return { client, bodies, close: () => Promise.all([http.close(), grpc.shutdown()]) };
+  };
+
+  const base = { backupId: BACKUP_ID, backend: BACKEND } as const;
+
+  describe('on a server that supports the options', () => {
+    let mock: Mock;
+    beforeAll(async () => {
+      mock = await useCreateMock('1.40.0', 8930, 8931);
+    });
+    afterAll(() => mock.close());
+
+    it.each<{ name: string; args: Partial<BackupCreateArgs>; want: Record<string, unknown> }>([
+      {
+        name: 'sends explicitly empty selectors',
+        args: { includeRoles: [], includeUsers: [] },
+        want: { id: BACKUP_ID, includeRoles: [], includeUsers: [] },
+      },
+      {
+        name: 'sends selectors and dedupe options',
+        args: {
+          includeRoles: ['reader-*'],
+          includeUsers: ['alice', 'bob'],
+          config: { dedupeReplicas: true, dedupeConvergenceTimeoutSeconds: 30 },
+        },
+        want: {
+          id: BACKUP_ID,
+          includeRoles: ['reader-*'],
+          includeUsers: ['alice', 'bob'],
+          config: { dedupeReplicas: true, dedupeConvergenceTimeoutSeconds: 30 },
+        },
+      },
+    ])('$name', async ({ args, want }) => {
+      await mock.client.backup.create({ ...base, ...args });
+      expect(mock.bodies.pop()).toStrictEqual(want);
+    });
+  });
+
+  describe('on a server older than 1.40.0', () => {
+    let mock: Mock;
+    beforeAll(async () => {
+      mock = await useCreateMock('1.39.0', 8932, 8933);
+    });
+    afterAll(() => mock.close());
+
+    it.each<{ name: string; args: Partial<BackupCreateArgs> }>([
+      { name: 'includeRoles', args: { includeRoles: [] } },
+      { name: 'dedupeReplicas', args: { config: { dedupeReplicas: true } } },
+    ])('rejects $name', async ({ args }) => {
+      await expect(mock.client.backup.create({ ...base, ...args })).rejects.toThrow(
+        WeaviateUnsupportedFeatureError
+      );
+      expect(mock.bodies).toHaveLength(0);
+    });
+
+    it('accepts a request with the options unset', async () => {
+      await mock.client.backup.create({ ...base, config: { cpuPercentage: 50 } });
+      expect(mock.bodies.pop()).toStrictEqual({ id: BACKUP_ID, config: { CPUPercentage: 50 } });
+    });
+  });
 });

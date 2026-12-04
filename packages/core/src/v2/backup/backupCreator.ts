@@ -28,6 +28,8 @@ export default class BackupCreator extends CommandBase {
   private waitForCompletion!: boolean;
   private config?: BackupConfig;
   private incrementalBaseBackupId?: string;
+  private includeRoles?: string[];
+  private includeUsers?: string[];
   private dbVersionSupport?: DbVersionSupport;
 
   constructor(
@@ -86,6 +88,18 @@ export default class BackupCreator extends CommandBase {
     return this;
   }
 
+  /** The RBAC roles to include. Omit to back up all roles. Pass `[]` to back up none. */
+  withIncludeRoles(roles: string[]) {
+    this.includeRoles = roles;
+    return this;
+  }
+
+  /** The dynamic DB users to include. Omit to back up all users. Pass `[]` to back up none. */
+  withIncludeUsers(users: string[]) {
+    this.includeUsers = users;
+    return this;
+  }
+
   validate = (): void => {
     this.addErrors([
       ...validateIncludeClassNames(this.includeClassNames),
@@ -107,22 +121,34 @@ export default class BackupCreator extends CommandBase {
       include: this.includeClassNames,
       exclude: this.excludeClassNames,
       incremental_base_backup_id: this.incrementalBaseBackupId,
+      includeRoles: this.includeRoles,
+      includeUsers: this.includeUsers,
     } as BackupCreateRequest;
 
-    return this.checkIncrementalSupport().then(() =>
+    return this.checkSupport().then(() =>
       this.waitForCompletion ? this._createAndWaitForCompletion(payload) : this._create(payload)
     );
   };
 
-  private checkIncrementalSupport = (): Promise<void> => {
-    if (this.incrementalBaseBackupId === undefined || this.dbVersionSupport === undefined) {
-      return Promise.resolve();
+  private checkSupport = async (): Promise<void> => {
+    const support = this.dbVersionSupport;
+    if (support === undefined) return;
+    const require = async (check: () => Promise<{ supports: boolean; message: string }>) => {
+      const res = await check();
+      if (!res.supports) throw new WeaviateUnsupportedFeatureError(res.message);
+    };
+    if (this.incrementalBaseBackupId !== undefined) {
+      await require(support.supportsIncrementalBackups);
     }
-    return this.dbVersionSupport.supportsIncrementalBackups().then((check) => {
-      if (!check.supports) {
-        throw new WeaviateUnsupportedFeatureError(check.message);
-      }
-    });
+    if (this.includeRoles !== undefined || this.includeUsers !== undefined) {
+      await require(support.supportsBackupRoleAndUserSelection);
+    }
+    if (
+      this.config?.dedupeReplicas !== undefined ||
+      this.config?.dedupeConvergenceTimeoutSeconds !== undefined
+    ) {
+      await require(support.supportsBackupDedupeReplicas);
+    }
   };
 
   _create = (payload: BackupCreateRequest): Promise<BackupCreateResponse> => {
