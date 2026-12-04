@@ -1,0 +1,225 @@
+name: Release
+# Shows the tag and commit on the run, so the approver sees what they approve.
+run-name: Release ${{ github.event.workflow_run.head_branch }} @ ${{ github.event.workflow_run.head_sha }}
+
+# Runs from main, never from the tagged commit, so whoever pushes the tag
+# can't change these checks. npm's Trusted Publisher names this file and the npm environment.
+on:
+  workflow_run:
+    workflows: [Main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  # Only final vX.Y.Z tags. Other tags such as v3.15.3-wc or vtest never ask for approval.
+  check-tag:
+    name: Check Tag
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/main.yaml' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      !contains(github.event.workflow_run.head_branch, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      release: ${{ steps.tag.outputs.release }}
+    env:
+      # The pusher picks the tag name: pass it via env, never into the script.
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      # Succeeds either way, so a non-release tag shows a skipped publish, not a failed run.
+      - name: Check the tag name
+        id: tag
+        run: |
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag: $TAG"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not a release tag, skipping: $TAG"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # One job, so a re-run re-checks before it publishes.
+  publish:
+    name: Publish to npm
+    needs: [check-tag]
+    if: needs.check-tag.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Waits for a second person's approval.
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@weaviate/node
+    permissions:
+      contents: read
+      actions: read # download the tarballs from the Main run
+      id-token: write # Trusted Publishing
+    env:
+      # The pusher picks the tag name: pass it via env, never into the script.
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # Checks through the API, with no checkout, so no pusher-named ref is fetched.
+      - name: Check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a release tag: $TAG"
+            exit 1
+          fi
+          sha=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$sha" != "$HEAD_SHA" ]; then
+            echo "Tag $TAG points at $sha, but Main ran on $HEAD_SHA"
+            exit 1
+          fi
+          status=$(gh api "repos/$REPO/compare/$sha...refs/heads/main" --jq .status)
+          if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
+            echo "Tagged commit $sha is not on main ($status)"
+            exit 1
+          fi
+
+      - name: Download release tarballs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/tarballs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      # Approving an older release after a newer one would move latest and the docs back.
+      - name: Check the version is not older than latest
+        run: |
+          version="${TAG#v}"
+          for name in core node web; do
+            latest=$(npm view "@weaviate/$name" dist-tags.latest)
+            if [ -z "$latest" ]; then
+              echo "No latest dist-tag found for @weaviate/$name"
+              exit 1
+            fi
+            if ! printf '%s\n' "$latest" "$version" | sort -V -C; then
+              echo "@weaviate/$name: publishing $version would move latest back from $latest to $version and overwrite the docs"
+              exit 1
+            fi
+          done
+
+      # Fails unless the artifact holds exactly the three tarballs for this version,
+      # and each tarball's own package.json names @weaviate/<name> at that version.
+      # A filename proves nothing, so npm reads the name and version from inside the tarball.
+      - name: Check the packages
+        run: |
+          version="${TAG#v}"
+          dir="$RUNNER_TEMP/tarballs"
+          expected=$(printf '%s\n' "weaviate-core-$version.tgz" "weaviate-node-$version.tgz" "weaviate-web-$version.tgz" | sort)
+          actual=$(find "$dir" -mindepth 1 -printf '%P\n' | sort)
+          if [ "$actual" != "$expected" ]; then
+            echo "Expected:"; echo "$expected"
+            echo "Found:"; echo "$actual"
+            exit 1
+          fi
+          for name in core node web; do
+            f="$dir/weaviate-$name-$version.tgz"
+            id=$(npm pack --dry-run --json --ignore-scripts "$f" | jq -r '.[0].id')
+            if [ "$id" != "@weaviate/$name@$version" ]; then
+              echo "$f is $id, tag is $TAG"
+              exit 1
+            fi
+          done
+
+      # No checkout, so no repo .npmrc or scripts apply.
+      # Tarball paths, not directories, so no package scripts run.
+      # Skips versions already on npm, so a re-run after a partial publish finishes the rest.
+      - name: Publish to npm
+        working-directory: ${{ runner.temp }}
+        run: |
+          version="${TAG#v}"
+          # True if npm has the version, false on E404, exits on any other error.
+          published() {
+            local out
+            if out=$(npm view "@weaviate/$1@$version" version 2>&1); then
+              return 0
+            fi
+            if grep -q E404 <<<"$out"; then
+              return 1
+            fi
+            echo "$out"
+            exit 1
+          }
+          for name in core node web; do
+            if published "$name"; then
+              echo "@weaviate/$name@$version is already on npm, skipping"
+              continue
+            fi
+            npm publish "$RUNNER_TEMP/tarballs/weaviate-$name-$version.tgz" --tag latest --ignore-scripts --dry-run
+          done
+          for name in core node web; do
+            if published "$name"; then
+              echo "@weaviate/$name@$version is already on npm, skipping"
+              continue
+            fi
+            npm publish "$RUNNER_TEMP/tarballs/weaviate-$name-$version.tgz" --tag latest --ignore-scripts
+          done
+
+  docs:
+    name: Deploy Docs
+    needs: [publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write # deploy-pages
+      actions: read # download the docs from the Main run
+    steps:
+      - name: Download docs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: docs
+          path: ${{ runner.temp }}/docs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # deploy-pages only deploys a pages artifact from the same run.
+      - name: Upload docs as pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: ${{ runner.temp }}/docs
+
+      - name: Deploy the pages artifact
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  gh-release:
+    name: Draft GitHub Release
+    needs: [publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read # download the tarballs from the Main run
+    steps:
+      - name: Download release tarballs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/tarballs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # github.ref is main here, so name the tag explicitly.
+      - name: GH Release
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          tag_name: ${{ github.event.workflow_run.head_branch }}
+          generate_release_notes: true
+          draft: true
+          files: ${{ runner.temp }}/tarballs/*.tgz
+          token: ${{ github.token }}
