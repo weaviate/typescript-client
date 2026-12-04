@@ -996,7 +996,7 @@ export class Serialize {
       ? opts.groupedTask.prompt
       : opts?.groupedTask;
     const groupedProperties = Serialize.isGroupedTask(opts?.groupedTask)
-      ? opts.groupedTask.nonBlobProperties
+      ? opts.groupedTask.nonBlobProperties ?? opts.groupedProperties
       : opts?.groupedProperties;
 
     const singleOpts = Serialize.isSinglePrompt(opts?.singlePrompt) ? opts.singlePrompt : undefined;
