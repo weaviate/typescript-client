@@ -131,19 +131,23 @@ export default class BackupCreator extends CommandBase {
   };
 
   private checkSupport = async (): Promise<void> => {
-    if (this.dbVersionSupport === undefined) return;
-    const checks = [
-      this.incrementalBaseBackupId !== undefined && this.dbVersionSupport.supportsIncrementalBackups,
-      (this.includeRoles !== undefined || this.includeUsers !== undefined) &&
-        this.dbVersionSupport.supportsBackupRoleAndUserSelection,
-      (this.config?.dedupeReplicas !== undefined ||
-        this.config?.dedupeConvergenceTimeoutSeconds !== undefined) &&
-        this.dbVersionSupport.supportsBackupDedupeReplicas,
-    ];
-    for (const check of checks) {
-      if (!check) continue;
-      const res = await check(); // eslint-disable-line no-await-in-loop
+    const support = this.dbVersionSupport;
+    if (support === undefined) return;
+    const require = async (check: () => Promise<{ supports: boolean; message: string }>) => {
+      const res = await check();
       if (!res.supports) throw new WeaviateUnsupportedFeatureError(res.message);
+    };
+    if (this.incrementalBaseBackupId !== undefined) {
+      await require(support.supportsIncrementalBackups);
+    }
+    if (this.includeRoles !== undefined || this.includeUsers !== undefined) {
+      await require(support.supportsBackupRoleAndUserSelection);
+    }
+    if (
+      this.config?.dedupeReplicas !== undefined ||
+      this.config?.dedupeConvergenceTimeoutSeconds !== undefined
+    ) {
+      await require(support.supportsBackupDedupeReplicas);
     }
   };
 

@@ -260,7 +260,7 @@ describe('Mock testing of the backup create request body', () => {
       expect(mock.bodies).toHaveLength(0);
     });
 
-    it('omits the options when unset', async () => {
+    it('accepts a request with the options unset', async () => {
       await mock.client.backup.create({ ...base, config: { cpuPercentage: 50 } });
       expect(mock.bodies.pop()).toStrictEqual({ id: BACKUP_ID, config: { CPUPercentage: 50 } });
     });
