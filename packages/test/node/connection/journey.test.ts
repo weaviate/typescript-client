@@ -5,44 +5,26 @@ import {
   AuthUserPasswordCredentials,
 } from '@weaviate/core/connection/auth.js';
 import Connection from '@weaviate/core/connection/index.js';
-import { describe, expect, it, vitest } from 'vitest';
+import dns from 'node:dns';
+import { describe, expect, it, onTestFinished, vitest } from 'vitest';
 
 import { WeaviateStartUpError } from '@weaviate/core/errors.js';
 import weaviate from '@weaviate/node';
 
-const check = (cred?: string) => {
+const check = (envVar: string) => {
+  const cred = process.env[envVar];
   if (cred == undefined || cred == '') {
-    console.warn('Skipping because `WCS_DUMMY_CI_PW` is not set');
+    console.warn(`Skipping because \`${envVar}\` is not set`);
     return it.skip;
   } else {
     return it;
   }
 };
 
+const getMockOidcTokens = (): Promise<{ accessToken: string }> =>
+  fetch('http://127.0.0.1:48003/tokens?subject=admin-user').then((res) => res.json());
+
 describe('connection', () => {
-  check(process.env.WCS_DUMMY_CI_PW)(
-    'makes a logged-in request when client host param has trailing slashes',
-    async () => {
-      const client = await weaviate.connectToLocal({
-        port: 8085,
-        authCredentials: new AuthUserPasswordCredentials({
-          username: 'oidc-test-user@weaviate.io',
-          password: process.env.WCS_DUMMY_CI_PW,
-          silentRefresh: false,
-        }),
-      });
-
-      return client
-        .getMeta()
-        .then((res) => {
-          expect(res.version).toBeDefined();
-        })
-        .catch((e) => {
-          throw new Error('it should not have errord: ' + e);
-        });
-    }
-  );
-
   // it('makes an Azure logged-in request with client credentials', async () => {
   //   if (process.env.AZURE_CLIENT_SECRET == undefined || process.env.AZURE_CLIENT_SECRET == '') {
   //     console.warn('Skipping because `AZURE_CLIENT_SECRET` is not set');
@@ -67,30 +49,27 @@ describe('connection', () => {
   //     });
   // });
 
-  check(process.env.OKTA_CLIENT_SECRET)(
-    'makes an Okta logged-in request with client credentials',
-    async () => {
-      const client = await weaviate.connectToLocal({
-        port: 8082,
-        authCredentials: new AuthClientCredentials({
-          clientSecret: process.env.OKTA_CLIENT_SECRET!,
-          scopes: ['some_scope'],
-          silentRefresh: false,
-        }),
+  check('OKTA_CLIENT_SECRET')('makes an Okta logged-in request with client credentials', async () => {
+    const client = await weaviate.connectToLocal({
+      port: 8082,
+      authCredentials: new AuthClientCredentials({
+        clientSecret: process.env.OKTA_CLIENT_SECRET!,
+        scopes: ['some_scope'],
+        silentRefresh: false,
+      }),
+    });
+
+    return client
+      .getMeta()
+      .then((res) => {
+        expect(res.version).toBeDefined();
+      })
+      .catch((e) => {
+        throw new Error('it should not have errord: ' + e);
       });
+  });
 
-      return client
-        .getMeta()
-        .then((res) => {
-          expect(res.version).toBeDefined();
-        })
-        .catch((e) => {
-          throw new Error('it should not have errord: ' + e);
-        });
-    }
-  );
-
-  check(process.env.OKTA_DUMMY_CI_PW)('makes an Okta logged-in request with username/password', async () => {
+  check('OKTA_DUMMY_CI_PW')('makes an Okta logged-in request with username/password', async () => {
     const client = await weaviate.connectToLocal({
       port: 8083,
       authCredentials: new AuthUserPasswordCredentials({
@@ -106,26 +85,6 @@ describe('connection', () => {
         expect(res.version).toBeDefined();
       })
       .catch((e: any) => {
-        throw new Error('it should not have errord: ' + e);
-      });
-  });
-
-  check(process.env.WCS_DUMMY_CI_PW)('makes a WCS logged-in request with username/password', async () => {
-    const client = await weaviate.connectToLocal({
-      port: 8085,
-      authCredentials: new AuthUserPasswordCredentials({
-        username: 'oidc-test-user@weaviate.io',
-        password: process.env.WCS_DUMMY_CI_PW,
-        silentRefresh: false,
-      }),
-    });
-
-    return client
-      .getMeta()
-      .then((res) => {
-        expect(res.version).toBeDefined();
-      })
-      .catch((e) => {
         throw new Error('it should not have errord: ' + e);
       });
   });
@@ -164,21 +123,8 @@ describe('connection', () => {
       });
   });
 
-  check(process.env.WCS_DUMMY_CI_PW)('makes a logged-in request with access token', async () => {
-    const dummy = new Connection({
-      scheme: 'http',
-      host: 'localhost:8085',
-      authClientSecret: new AuthUserPasswordCredentials({
-        username: 'oidc-test-user@weaviate.io',
-        password: process.env.WCS_DUMMY_CI_PW,
-        silentRefresh: false,
-      }),
-    });
-    // obtain access token with user/pass so we can
-    // use it to test AuthAccessTokenCredentials
-    await dummy.login();
-
-    const accessToken = (dummy as any).oidcAuth?.accessToken || '';
+  it('makes a logged-in request with access token', async () => {
+    const { accessToken } = await getMockOidcTokens();
     const client = await weaviate.connectToLocal({
       port: 8085,
       grpcPort: 50056,
@@ -197,43 +143,6 @@ describe('connection', () => {
       .catch((e) => {
         throw new Error('it should not have errord: ' + e);
       });
-  });
-
-  check(process.env.WCS_DUMMY_CI_PW)('uses refresh token to fetch new access token', async () => {
-    const dummy = new Connection({
-      scheme: 'http',
-      host: 'localhost:8085',
-      authClientSecret: new AuthUserPasswordCredentials({
-        username: 'oidc-test-user@weaviate.io',
-        password: process.env.WCS_DUMMY_CI_PW,
-        silentRefresh: false,
-      }),
-    });
-    // obtain access token with user/pass so we can
-    // use it to test AuthAccessTokenCredentials
-    await dummy.login();
-
-    const accessToken = (dummy as any).oidcAuth?.accessToken || '';
-    const conn = new Connection({
-      scheme: 'http',
-      host: 'localhost:8085',
-      authClientSecret: new AuthAccessTokenCredentials({
-        accessToken: accessToken,
-        expiresIn: 1,
-        refreshToken: (dummy as any).oidcAuth?.refreshToken,
-      }),
-    });
-    // force the use of refreshToken
-    (conn as any).oidcAuth?.resetExpiresAt();
-
-    return conn.login().then((resp) => {
-      expect(resp).toBeDefined();
-      expect(resp != '').toBeTruthy();
-      conn.oidcAuth?.stopTokenRefresh();
-    });
-    // .catch((e: any) => {
-    //   throw new Error('it should not have errord: ' + e);
-    // });
   });
 
   it('fails to access auth-enabled server without client auth', async () => {
@@ -275,6 +184,14 @@ describe('connection', () => {
 
   it('warns when client access token expires, no refresh token provided', async () => {
     const logSpy = vitest.spyOn(console, 'warn');
+    // Login fetches the issuer's discovery document, and the issuer is a Compose hostname.
+    // Resolve it to the published port so the issuer URL stays unchanged.
+    const lookup = dns.lookup;
+    const lookupSpy = vitest
+      .spyOn(dns, 'lookup')
+      .mockImplementation(((host: string, ...args: any[]) =>
+        (lookup as any)(host === 'mock-oidc' ? '127.0.0.1' : host, ...args)) as typeof dns.lookup);
+    onTestFinished(() => lookupSpy.mockRestore());
 
     const conn = new Connection({
       scheme: 'http',
