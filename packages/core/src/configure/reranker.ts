@@ -4,6 +4,8 @@ import {
   RerankerContextualAIConfig,
   RerankerJinaAIConfig,
   RerankerNvidiaConfig,
+  RerankerOpenAIConfig,
+  RerankerTypeSafeAIConfig,
   RerankerVoyageAIConfig,
 } from '../config/types/index.js';
 
@@ -73,6 +75,22 @@ export default {
     };
   },
   /**
+   * Create a `ModuleConfig<'reranker-openai', RerankerOpenAIConfig>` object for use when reranking using the `reranker-openai` module.
+   *
+   * See the [documentation](https://weaviate.io/developers/weaviate/model-providers) for detailed usage.
+   *
+   * @param {RerankerOpenAIConfig} [config] The configuration for the `reranker-openai` module.
+   * @returns {ModuleConfig<'reranker-openai', RerankerOpenAIConfig | undefined>} The configuration object.
+   */
+  openai: (
+    config?: RerankerOpenAIConfig
+  ): ModuleConfig<'reranker-openai', RerankerOpenAIConfig | undefined> => {
+    return {
+      name: 'reranker-openai',
+      config: config,
+    };
+  },
+  /**
    * Create a `ModuleConfig<'reranker-transformers', Record<string, never>>` object for use when reranking using the `reranker-transformers` module.
    *
    * See the [documentation](https://weaviate.io/developers/weaviate/model-providers/transformers/reranker) for detailed usage.
@@ -83,6 +101,22 @@ export default {
     return {
       name: 'reranker-transformers',
       config: {},
+    };
+  },
+  /**
+   * Create a `ModuleConfig<'reranker-typesafeai', RerankerTypeSafeAIConfig>` object for use when reranking using the `reranker-typesafeai` module.
+   *
+   * See the [documentation](https://weaviate.io/developers/weaviate/model-providers) for detailed usage.
+   *
+   * @param {RerankerTypeSafeAIConfig} [config] The configuration for the `reranker-typesafeai` module.
+   * @returns {ModuleConfig<'reranker-typesafeai', RerankerTypeSafeAIConfig | undefined>} The configuration object.
+   */
+  typesafeai: (
+    config?: RerankerTypeSafeAIConfig
+  ): ModuleConfig<'reranker-typesafeai', RerankerTypeSafeAIConfig | undefined> => {
+    return {
+      name: 'reranker-typesafeai',
+      config: config,
     };
   },
   /**
