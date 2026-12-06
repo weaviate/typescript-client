@@ -29,6 +29,7 @@ export type RQConfigUpdate = {
   /** Whether to center vectors before rotation (centered RQ4). Requires Weaviate 1.39.2+. */
   centering?: boolean;
   rescoreLimit?: number;
+  rescoreFactor?: number;
   trainingLimit?: number;
   type: 'rq';
 };
@@ -44,6 +45,8 @@ export type PQConfigUpdate = {
     type?: PQEncoderType;
     distribution?: PQEncoderDistribution;
   };
+  rescoreLimit?: number;
+  rescoreFactor?: number;
   type: 'pq';
 };
 
@@ -51,6 +54,7 @@ export type BQConfigCreate = QuantizerRecursivePartial<BQConfig>;
 
 export type BQConfigUpdate = {
   rescoreLimit?: number;
+  rescoreFactor?: number;
   type: 'bq';
 };
 
@@ -58,6 +62,7 @@ export type SQConfigCreate = QuantizerRecursivePartial<SQConfig>;
 
 export type SQConfigUpdate = {
   rescoreLimit?: number;
+  rescoreFactor?: number;
   trainingLimit?: number;
   type: 'sq';
 };
@@ -232,6 +237,8 @@ export type VectorIndexConfigHFreshCreateOptions = {
   replicas?: number;
   /** The number of postings read during each search. Default is 64. */
   searchProbe?: number;
+  /** The multi-vector configuration to use. Use `vectorIndex.multiVector` to make one. HFresh requires MUVERA encoding. */
+  multiVector?: MultiVectorConfigCreate;
   /** The quantizer configuration to use. Default is `bq`. */
   quantizer?: QuantizerConfigCreate;
 };

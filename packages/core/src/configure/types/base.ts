@@ -5,6 +5,7 @@ import {
   QuantizerConfig,
   ReplicationConfig,
   TextAnalyzerConfig,
+  TokenizerUserDict,
 } from '../../config/types/index.js';
 import { WeaviateNestedProperty, WeaviateProperty } from '../../openapi/types.js';
 import { DataType, QuantizerRecursivePartial } from '../../types/index.js';
@@ -32,6 +33,7 @@ export type InvertedIndexConfigUpdate = {
     removals?: string[];
   };
   stopwordPresets?: { [presetName: string]: string[] };
+  tokenizerUserDict?: TokenizerUserDict[];
 };
 
 export type ObjectTTLConfigCreate = RecursivePartial<ObjectTTLConfig>;

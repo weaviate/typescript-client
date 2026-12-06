@@ -1,6 +1,6 @@
 {
   "name": "@weaviate",
-  "version": "3.15.0",
+  "version": "3.16.0",
   "description": "JS/TS client for Weaviate",
   "type": "module",
   "engines": {
@@ -35,9 +35,7 @@
     "ci:test": "npm run ci:checks && npm run build:core && npm run build:node && npm run build:web && npm run install:test",
     "ci:publish": "npm run ci:checks",
     "release:check": "node ./scripts/check-release.mjs",
-    "release:pack": "mkdir -p stage/tarballs && pnpm --dir packages/core pack --pack-destination ../../stage/tarballs && pnpm --dir packages/node pack --pack-destination ../../stage/tarballs && pnpm --dir packages/web pack --pack-destination ../../stage/tarballs",
-    "release:publish:dry-run": "set -eu; for package in weaviate-core weaviate-node weaviate-web; do npm publish \"./stage/tarballs/$package-$RELEASE_VERSION.tgz\" --tag latest --dry-run; done",
-    "release:publish": "set -eu; for package in weaviate-core weaviate-node weaviate-web; do npm publish \"./stage/tarballs/$package-$RELEASE_VERSION.tgz\" --tag latest; done"
+    "release:pack": "mkdir -p stage/tarballs && pnpm --dir packages/core pack --pack-destination ../../stage/tarballs && pnpm --dir packages/node pack --pack-destination ../../stage/tarballs && pnpm --dir packages/web pack --pack-destination ../../stage/tarballs"
   },
   "repository": {
     "type": "git",

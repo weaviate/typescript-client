@@ -52,6 +52,7 @@ import {
   SQConfig,
   ShardingConfig,
   TextAnalyzerConfig,
+  TokenizerUserDictTokenizer,
   VectorConfig,
   VectorDistance,
   VectorIndexConfigDynamic,
@@ -196,7 +197,10 @@ export const parseVectorIndex = (module: ModuleConfig<VectorIndexType, VectorInd
   }
 
   let multivector: any;
-  if (VectorIndexGuards.isHNSW(module.config) && module.config.multiVector !== undefined) {
+  if (
+    (VectorIndexGuards.isHNSW(module.config) || VectorIndexGuards.isHFresh(module.config)) &&
+    module.config.multiVector !== undefined
+  ) {
     multivector = {
       aggregation: module.config.multiVector.aggregation,
       enabled: true,
@@ -347,6 +351,18 @@ class ConfigMapping {
       removals: v.removals ? v.removals : [],
     };
   }
+  static tokenizerUserDict(
+    v?: NonNullable<WeaviateInvertedIndexConfig>['tokenizerUserDict']
+  ): InvertedIndexConfig['tokenizerUserDict'] {
+    // The server omits the field when no dictionary is set.
+    if (v === undefined || v.length === 0) return undefined;
+    return v.map((userDict) => ({
+      tokenizer: userDict.tokenizer as TokenizerUserDictTokenizer,
+      replacements: userDict.replacements
+        ? userDict.replacements.map(({ source, target }) => ({ source, target }))
+        : [],
+    }));
+  }
   static generative<G>(
     v?: WeaviateModuleConfig
   ): ModuleConfig<GenerativeSearch, GenerativeConfig> | undefined {
@@ -406,6 +422,10 @@ class ConfigMapping {
     if (populated(v.vectorConfig)) {
       return ConfigMapping.namedVectors(v.vectorConfig);
     }
+    // A class with no vector fields at all is vectorless (Weaviate 1.40+, or every named vector dropped).
+    if (!populated(v.vectorizer) && !populated(v.vectorIndexType) && !populated(v.vectorIndexConfig)) {
+      return {};
+    }
     if (!populated(v.vectorizer))
       throw new WeaviateDeserializationError('Vectorizer was not returned by Weaviate');
     return {
@@ -440,6 +460,7 @@ class ConfigMapping {
       cleanupIntervalSeconds: v.cleanupIntervalSeconds,
       stopwords: ConfigMapping.stopwords(v.stopwords),
       stopwordPresets: v.stopwordPresets,
+      tokenizerUserDict: ConfigMapping.tokenizerUserDict(v.tokenizerUserDict),
       indexNullState: v.indexNullState ? v.indexNullState : false,
       indexPropertyLength: v.indexPropertyLength ? v.indexPropertyLength : false,
       indexTimestamps: v.indexTimestamps ? v.indexTimestamps : false,
@@ -547,6 +568,8 @@ class ConfigMapping {
       centroids: v.centroids,
       trainingLimit: v.trainingLimit,
       encoder: ConfigMapping.pqEncoder(v.encoder),
+      rescoreLimit: v.rescoreLimit as number | undefined,
+      rescoreFactor: v.rescoreFactor as number | undefined,
       type: 'pq',
     };
   }
@@ -646,6 +669,7 @@ class ConfigMapping {
     return {
       cache,
       rescoreLimit,
+      rescoreFactor: v.rescoreFactor as number | undefined,
       type: 'bq',
     };
   }
@@ -659,6 +683,7 @@ class ConfigMapping {
     return {
       bits,
       rescoreLimit,
+      rescoreFactor: v.rescoreFactor as number | undefined,
       type: 'rq',
     };
   }
@@ -671,6 +696,7 @@ class ConfigMapping {
     const trainingLimit = v.trainingLimit === undefined ? 100000 : (v.trainingLimit as number);
     return {
       rescoreLimit,
+      rescoreFactor: v.rescoreFactor as number | undefined,
       trainingLimit,
       type: 'sq',
     };
@@ -693,6 +719,9 @@ class ConfigMapping {
       maxPostingSizeKb: v.maxPostingSizeKB,
       searchProbe: v.searchProbe,
       replicas: v.replicas,
+      multiVector: exists<MultiVectorConfig>(v.multivector)
+        ? ConfigMapping.multiVector(v.multivector)
+        : undefined,
       quantizer: ConfigMapping.rq(v.rq),
       type: 'hfresh',
     };

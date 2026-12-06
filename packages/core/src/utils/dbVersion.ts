@@ -163,11 +163,39 @@ export class DbVersionSupport {
       message: this.errorMessage('Tokenize endpoint stopwords / stopwordPresets', version.show(), '1.37.2'),
     }));
 
+  supportsIncrementalBackups = () =>
+    this.dbVersionProvider.getVersion().then((version) => ({
+      version,
+      supports: version.isAtLeast(1, 37, 0),
+      message: this.errorMessage('Incremental backups', version.show(), '1.37.0'),
+    }));
+
+  supportsBackupRoleAndUserSelection = () =>
+    this.dbVersionProvider.getVersion().then((version) => ({
+      version,
+      supports: version.isAtLeast(1, 40, 0),
+      message: this.errorMessage('Backup includeRoles / includeUsers', version.show(), '1.40.0'),
+    }));
+
+  supportsBackupDedupeReplicas = () =>
+    this.dbVersionProvider.getVersion().then((version) => ({
+      version,
+      supports: version.isAtLeast(1, 40, 0),
+      message: this.errorMessage('Backup dedupeReplicas', version.show(), '1.40.0'),
+    }));
+
   supportsServerSideDefaultVectorIndexType = () =>
     this.dbVersionProvider.getVersion().then((version) => ({
       version,
       supports: version.isAtLeast(1, 37, 5),
       message: undefined,
+    }));
+
+  supportsUserExpiration = () =>
+    this.dbVersionProvider.getVersion().then((version) => ({
+      version,
+      supports: version.isAtLeast(1, 41, 0),
+      message: this.errorMessage('DB user expiration', version.show(), '1.41.0'),
     }));
 }
 

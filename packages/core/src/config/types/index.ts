@@ -4,17 +4,17 @@ export * from './vectorIndex.js';
 export * from './vectorizer.js';
 
 import {
-  WeaviateAsyncReplicationConfig,
-  WeaviateDropPropertyIndexName,
-  WeaviateTokenization,
-} from '../../openapi/types.js';
-import {
   InvertedIndexConfigUpdate,
   MultiTenancyConfigUpdate,
   ObjectTTLConfigUpdate,
   ReplicationConfigUpdate,
   VectorConfigUpdate,
 } from '../../configure/types/index.js';
+import {
+  WeaviateAsyncReplicationConfig,
+  WeaviateDropPropertyIndexName,
+  WeaviateTokenization,
+} from '../../openapi/types.js';
 import { GenerativeConfig, GenerativeSearch } from './generative.js';
 import { Reranker, RerankerConfig } from './reranker.js';
 import { VectorIndexType } from './vectorIndex.js';
@@ -40,6 +40,24 @@ export type TextAnalyzerConfig = {
   stopwordPreset?: StopwordsPreset | string;
 };
 
+/** The tokenizers that support a user dictionary. */
+export type TokenizerUserDictTokenizer = 'kagome_ja' | 'kagome_kr';
+
+/**
+ * One user dictionary entry. `target` is how `source` is split into tokens, with a space between
+ * tokens: `{ source: 'Weaviate', target: 'We Aviate' }` yields the tokens `We` and `Aviate`.
+ */
+export type TokenizerUserDictReplacement = {
+  source: string;
+  target: string;
+};
+
+/** A user dictionary for one Kagome tokenizer of a collection. Requires Weaviate >= 1.34.1. */
+export type TokenizerUserDict = {
+  tokenizer: TokenizerUserDictTokenizer;
+  replacements: TokenizerUserDictReplacement[];
+};
+
 export type InvertedIndexConfig = {
   bm25: {
     k1: number;
@@ -51,6 +69,7 @@ export type InvertedIndexConfig = {
   indexNullState: boolean;
   stopwords: Stopwords;
   stopwordPresets?: { [presetName: string]: string[] };
+  tokenizerUserDict?: TokenizerUserDict[];
 };
 
 export type ObjectTTLConfig = {

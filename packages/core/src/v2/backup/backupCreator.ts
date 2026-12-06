@@ -1,11 +1,12 @@
 import Connection from '../../connection/index.js';
-import { WeaviateInvalidInputError } from '../../errors.js';
+import { WeaviateInvalidInputError, WeaviateUnsupportedFeatureError } from '../../errors.js';
 import {
   BackupConfig,
   BackupCreateRequest,
   BackupCreateResponse,
   BackupCreateStatusResponse,
 } from '../../openapi/types.js';
+import { DbVersionSupport } from '../../utils/dbVersion.js';
 import { CommandBase } from '../../validation/commandBase.js';
 import BackupCreateStatusGetter from './backupCreateStatusGetter.js';
 import { Backend } from './index.js';
@@ -26,10 +27,19 @@ export default class BackupCreator extends CommandBase {
   private statusGetter: BackupCreateStatusGetter;
   private waitForCompletion!: boolean;
   private config?: BackupConfig;
+  private incrementalBaseBackupId?: string;
+  private includeRoles?: string[];
+  private includeUsers?: string[];
+  private dbVersionSupport?: DbVersionSupport;
 
-  constructor(client: Connection, statusGetter: BackupCreateStatusGetter) {
+  constructor(
+    client: Connection,
+    statusGetter: BackupCreateStatusGetter,
+    dbVersionSupport?: DbVersionSupport
+  ) {
     super(client);
     this.statusGetter = statusGetter;
+    this.dbVersionSupport = dbVersionSupport;
   }
 
   withIncludeClassNames(...classNames: string[]) {
@@ -70,6 +80,26 @@ export default class BackupCreator extends CommandBase {
     return this;
   }
 
+  /**
+   * The ID of an existing backup to build a file-based incremental backup on.
+   */
+  withIncrementalBaseBackupId(backupId: string) {
+    this.incrementalBaseBackupId = backupId;
+    return this;
+  }
+
+  /** The RBAC roles to include. Omit to back up all roles. Pass `[]` to back up none. */
+  withIncludeRoles(roles: string[]) {
+    this.includeRoles = roles;
+    return this;
+  }
+
+  /** The dynamic DB users to include. Omit to back up all users. Pass `[]` to back up none. */
+  withIncludeUsers(users: string[]) {
+    this.includeUsers = users;
+    return this;
+  }
+
   validate = (): void => {
     this.addErrors([
       ...validateIncludeClassNames(this.includeClassNames),
@@ -90,12 +120,35 @@ export default class BackupCreator extends CommandBase {
       config: this.config,
       include: this.includeClassNames,
       exclude: this.excludeClassNames,
+      incremental_base_backup_id: this.incrementalBaseBackupId,
+      includeRoles: this.includeRoles,
+      includeUsers: this.includeUsers,
     } as BackupCreateRequest;
 
-    if (this.waitForCompletion) {
-      return this._createAndWaitForCompletion(payload);
+    return this.checkSupport().then(() =>
+      this.waitForCompletion ? this._createAndWaitForCompletion(payload) : this._create(payload)
+    );
+  };
+
+  private checkSupport = async (): Promise<void> => {
+    const support = this.dbVersionSupport;
+    if (support === undefined) return;
+    const require = async (check: () => Promise<{ supports: boolean; message: string }>) => {
+      const res = await check();
+      if (!res.supports) throw new WeaviateUnsupportedFeatureError(res.message);
+    };
+    if (this.incrementalBaseBackupId !== undefined) {
+      await require(support.supportsIncrementalBackups);
     }
-    return this._create(payload);
+    if (this.includeRoles !== undefined || this.includeUsers !== undefined) {
+      await require(support.supportsBackupRoleAndUserSelection);
+    }
+    if (
+      this.config?.dedupeReplicas !== undefined ||
+      this.config?.dedupeConvergenceTimeoutSeconds !== undefined
+    ) {
+      await require(support.supportsBackupDedupeReplicas);
+    }
   };
 
   _create = (payload: BackupCreateRequest): Promise<BackupCreateResponse> => {

@@ -54,7 +54,7 @@ export class PermissionGuards {
       'delete_aliases'
     );
   static isBackups = (permission: Permission): permission is BackupsPermission =>
-    PermissionGuards.includes<BackupsAction>(permission, 'manage_backups');
+    PermissionGuards.includes<BackupsAction>(permission, 'manage_backups', 'read_backups');
   static isMcp = (permission: Permission): permission is McpPermission =>
     PermissionGuards.includes<McpAction>(permission, 'create_mcp', 'read_mcp', 'update_mcp');
   static isCluster = (permission: Permission): permission is ClusterPermission =>
@@ -206,6 +206,7 @@ export class Map {
   static user = (user: WeaviateUser): User => ({
     id: user.username,
     roles: user.roles?.map(Map.roleFromWeaviate),
+    expiresAt: Map.unknownDate(user.expiresAt),
   });
   static dbUser = (user: WeaviateDBUser): UserDB => ({
     userType: user.dbUserType,
@@ -215,6 +216,7 @@ export class Map {
     createdAt: Map.unknownDate(user.createdAt),
     lastUsedAt: Map.unknownDate(user.lastUsedAt),
     apiKeyFirstLetters: user.apiKeyFirstLetters as string,
+    expiresAt: Map.unknownDate(user.expiresAt),
   });
   static dbUsers = (users: WeaviateDBUser[]): UserDB[] => users.map(Map.dbUser);
   static assignedUsers = (users: WeaviateAssignedUser[]): UserAssignment[] =>

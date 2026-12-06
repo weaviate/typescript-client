@@ -25,6 +25,7 @@ export type VectorIndexConfigHFresh = {
   replicas: number;
   /** Search probe. Default is 64. */
   searchProbe: number;
+  multiVector: MultiVectorConfig | undefined;
   quantizer: QuantizerConfig | undefined;
   type: 'hfresh';
 };
@@ -59,11 +60,13 @@ export type VectorIndexConfigType<I> = I extends 'hnsw'
 export type BQConfig = {
   cache: boolean;
   rescoreLimit: number;
+  rescoreFactor?: number;
   type: 'bq';
 };
 
 export type SQConfig = {
   rescoreLimit: number;
+  rescoreFactor?: number;
   trainingLimit: number;
   type: 'sq';
 };
@@ -74,6 +77,8 @@ export type PQConfig = {
   encoder: PQEncoderConfig;
   segments: number;
   trainingLimit: number;
+  rescoreLimit?: number;
+  rescoreFactor?: number;
   type: 'pq';
 };
 
@@ -82,6 +87,7 @@ export type RQConfig = {
   /** Whether to center vectors before rotation (centered RQ4). Requires Weaviate 1.39.2+. */
   centering?: boolean;
   rescoreLimit?: number;
+  rescoreFactor?: number;
   trainingLimit?: number;
   type: 'rq';
 };
@@ -116,7 +122,7 @@ export type PQEncoderDistribution = 'log-normal' | 'normal';
 
 export type VectorIndexType = 'hnsw' | 'hfresh' | 'flat' | 'dynamic' | string;
 
-export type VectorIndexFilterStrategy = 'sweeping' | 'acorn';
+export type VectorIndexFilterStrategy = 'sweeping' | 'acorn' | 'pathseer';
 
 export type VectorIndexConfig =
   | VectorIndexConfigHNSW

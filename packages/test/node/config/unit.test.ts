@@ -1,14 +1,19 @@
-import { describe, expect, it } from 'vitest';
-import { configure } from '@weaviate/core/configure';
+import { MergeWithExisting } from '@weaviate/core/config/classes.js';
 import {
+  GenerativeCohereConfig,
+  RerankerCohereConfig,
+  VectorIndexConfigHFresh,
+} from '@weaviate/core/config/types';
+import { classToCollection, makeVectorsConfig } from '@weaviate/core/config/utils.js';
+import { configure, reconfigure } from '@weaviate/core/configure';
+import {
+  WeaviateClass,
   WeaviateInvertedIndexConfig,
   WeaviateModuleConfig,
   WeaviateMultiTenancyConfig,
   WeaviateVectorsConfig,
 } from '@weaviate/core/openapi/types.js';
-import { MergeWithExisting } from '@weaviate/core/config/classes.js';
-import { GenerativeCohereConfig, RerankerCohereConfig } from '@weaviate/core/config/types';
-import { makeVectorsConfig } from '@weaviate/core/config/utils.js';
+import { describe, expect, it } from 'vitest';
 
 describe('Unit testing of the MergeWithExisting class', () => {
   const deepCopy = (config: any) => JSON.parse(JSON.stringify(config));
@@ -163,6 +168,60 @@ describe('Unit testing of the MergeWithExisting class', () => {
         removals: ['baz'],
       },
     });
+  });
+
+  const jaUserDict = { tokenizer: 'kagome_ja', replacements: [{ source: 'Weaviate', target: 'We Aviate' }] };
+  const krUserDict = {
+    tokenizer: 'kagome_kr',
+    replacements: [{ source: '위비에이트', target: '위비 에이트' }],
+  };
+
+  // toStrictEqual also fails on keys left as undefined, which would drop them from the PUT body.
+  it.each([
+    {
+      name: 'a partial update',
+      current: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] } },
+      update: reconfigure.invertedIndex({ cleanupIntervalSeconds: 62 }),
+      want: { ...invertedIndex, stopwordPresets: { fr: ['le', 'la'] }, cleanupIntervalSeconds: 62 },
+    },
+    {
+      name: 'a partial bm25 and stopwords update',
+      current: { ...invertedIndex, stopwords: { preset: 'en', additions: ['x'] } },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, stopwordsRemovals: ['a'] }),
+      want: {
+        ...invertedIndex,
+        bm25: { b: 0.7, k1: 1.3 },
+        stopwords: { preset: 'en', additions: ['x'], removals: ['a'] },
+      },
+    },
+    {
+      name: 'bm25 b set to 0',
+      current: invertedIndex,
+      update: reconfigure.invertedIndex({ bm25b: 0 }),
+      want: { ...invertedIndex, bm25: { b: 0, k1: 1.3 } },
+    },
+    {
+      name: 'a new tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({
+        tokenizerUserDict: [reconfigure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' })],
+      }),
+      want: { ...invertedIndex, tokenizerUserDict: [krUserDict] },
+    },
+    {
+      name: 'tokenizerUserDict left unset',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      want: { ...invertedIndex, bm25: { b: 0.7, k1: 1.1 }, tokenizerUserDict: [jaUserDict] },
+    },
+    {
+      name: 'an empty tokenizerUserDict',
+      current: { ...invertedIndex, tokenizerUserDict: [jaUserDict] },
+      update: reconfigure.invertedIndex({ tokenizerUserDict: [] }),
+      want: { ...invertedIndex, tokenizerUserDict: [] },
+    },
+  ])('should merge an invertedIndex update with $name', ({ current, update, want }) => {
+    expect(MergeWithExisting.invertedIndex(deepCopy(current), update)).toStrictEqual(want);
   });
 
   it('should merge a no quantizer HNSW vectorIndexConfig with existing schema', () => {
@@ -372,6 +431,45 @@ describe('Unit testing of the MergeWithExisting class', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'no encoder options',
+      options: { rescoreFactor: 3 },
+      want: { type: 'tile', distribution: 'normal' },
+    },
+    {
+      name: 'only the encoder type',
+      options: { pqEncoderType: 'kmeans' as const },
+      want: { type: 'kmeans', distribution: 'normal' },
+    },
+    {
+      name: 'only the encoder distribution',
+      options: { pqEncoderDistribution: 'log-normal' as const },
+      want: { type: 'tile', distribution: 'log-normal' },
+    },
+    {
+      name: 'both encoder options',
+      options: { pqEncoderType: 'kmeans' as const, pqEncoderDistribution: 'log-normal' as const },
+      want: { type: 'kmeans', distribution: 'log-normal' },
+    },
+  ])('should keep the unspecified PQ encoder fields when updating with $name', ({ options, want }) => {
+    const existing = deepCopy(hnswVectorConfig);
+    existing.name.vectorIndexConfig.pq = {
+      ...existing.name.vectorIndexConfig.pq,
+      enabled: true,
+      encoder: { type: 'tile', distribution: 'normal' },
+    };
+    const merged = MergeWithExisting.vectors(existing, [
+      {
+        name: 'name',
+        vectorIndex: reconfigure.vectorIndex.hnsw({
+          quantizer: reconfigure.vectorIndex.quantizer.pq(options),
+        }),
+      },
+    ]);
+    expect((merged?.name.vectorIndexConfig?.pq as any).encoder).toEqual(want);
+  });
+
   it('should merge a BQ quantizer Flat vectorIndexConfig with existing schema', () => {
     const merged = MergeWithExisting.vectors(deepCopy(flatVectorConfig), [
       {
@@ -477,5 +575,179 @@ describe('makeVectorsConfig', () => {
     const entry = vectorsConfig!.default;
     expect(entry.vectorIndexType).toBe('hnsw');
     expect(entry.vectorIndexConfig).toBeDefined();
+  });
+
+  it('should serialize a MUVERA multi-vector config on an HFresh index', () => {
+    const vec = configure.multiVectors.multi2VecWeaviate({
+      name: 'pages',
+      imageField: 'page',
+      vectorIndexConfig: configure.vectorIndex.hfresh({
+        quantizer: configure.vectorIndex.quantizer.rq({ bits: 1 }),
+      }),
+      encoding: configure.vectorIndex.multiVector.encoding.muvera(),
+    });
+
+    const { vectorsConfig } = makeVectorsConfig(vec);
+    const entry = vectorsConfig!.pages;
+    expect(entry.vectorIndexType).toBe('hfresh');
+    expect(entry.vectorIndexConfig).toMatchObject({
+      multivector: { enabled: true, muvera: { enabled: true } },
+      rq: { enabled: true, bits: 1 },
+    });
+  });
+});
+
+describe('classToCollection', () => {
+  const vectorlessClass: WeaviateClass = {
+    class: 'Vectorless',
+    properties: [{ name: 'title', dataType: ['text'], tokenization: 'word' }],
+    invertedIndexConfig: {
+      bm25: { b: 0.75, k1: 1.2 },
+      cleanupIntervalSeconds: 60,
+      stopwords: { preset: 'en' },
+    },
+    multiTenancyConfig: { enabled: false, autoTenantActivation: false, autoTenantCreation: false },
+    replicationConfig: { factor: 1, asyncEnabled: false, deletionStrategy: 'NoAutomatedResolution' },
+    shardingConfig: {
+      virtualPerPhysical: 128,
+      desiredCount: 1,
+      actualCount: 1,
+      desiredVirtualCount: 128,
+      actualVirtualCount: 128,
+      key: '_id',
+      strategy: 'hash',
+      function: 'murmur3',
+    },
+  };
+
+  const hnswIndexConfig = {
+    skip: false,
+    cleanupIntervalSeconds: 300,
+    maxConnections: 64,
+    efConstruction: 128,
+    ef: -1,
+    dynamicEfMin: 100,
+    dynamicEfMax: 500,
+    dynamicEfFactor: 8,
+    vectorCacheMaxObjects: 1000000000000,
+    flatSearchCutoff: 40000,
+    distance: 'cosine',
+  };
+
+  type VectorFieldsEachOptions = {
+    name: string;
+    fields: Partial<WeaviateClass>;
+    want?: unknown;
+    error?: string;
+  };
+  it.each<VectorFieldsEachOptions>([
+    { name: 'no vector fields', fields: {}, want: {} },
+    {
+      name: "the legacy vectorizer 'none' fields",
+      fields: { vectorizer: 'none', vectorIndexType: 'hnsw', vectorIndexConfig: hnswIndexConfig },
+      want: {
+        default: expect.objectContaining({
+          vectorizer: { name: 'none', config: undefined },
+          indexType: 'hnsw',
+        }),
+      },
+    },
+    {
+      name: 'an HFresh multi-vector index',
+      fields: {
+        vectorConfig: {
+          pages: {
+            vectorizer: { none: {} },
+            vectorIndexType: 'hfresh',
+            vectorIndexConfig: {
+              distance: 'cosine',
+              maxPostingSizeKB: 48,
+              searchProbe: 64,
+              replicas: 4,
+              rq: { enabled: true, bits: 1, rescoreLimit: 350 },
+              multivector: {
+                enabled: true,
+                aggregation: '',
+                muvera: { enabled: true, ksim: 4, dprojections: 16, repetitions: 10 },
+              },
+            },
+          },
+        },
+      },
+      want: {
+        pages: expect.objectContaining({
+          indexType: 'hfresh',
+          indexConfig: expect.objectContaining({
+            multiVector: {
+              aggregation: '',
+              encoding: { type: 'muvera', enabled: true, ksim: 4, dprojections: 16, repetitions: 10 },
+            },
+          }),
+        }),
+      },
+    },
+    {
+      name: 'a vector index but no vectorizer',
+      fields: { vectorIndexType: 'hnsw', vectorIndexConfig: hnswIndexConfig },
+      error: 'Vectorizer was not returned by Weaviate',
+    },
+  ])('should parse the vectorizers of a class with $name', ({ fields, want, error }) => {
+    const cls: WeaviateClass = { ...vectorlessClass, ...fields };
+    if (error) {
+      expect(() => classToCollection(cls)).toThrow(error);
+    } else {
+      expect(classToCollection(cls).vectorizers).toEqual(want);
+    }
+  });
+
+  it('should parse the tokenizer user dictionaries of a class', () => {
+    const userDicts = [
+      {
+        tokenizer: 'kagome_ja',
+        replacements: [
+          { source: 'Weaviate', target: 'We Aviate' },
+          { source: '東京スカイツリー', target: '東京 スカイツリー' },
+        ],
+      },
+      { tokenizer: 'kagome_kr', replacements: [{ source: '위비에이트', target: '위비 에이트' }] },
+    ];
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict: userDicts },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toEqual(userDicts);
+  });
+
+  it.each([
+    { name: 'omitted', tokenizerUserDict: undefined },
+    { name: 'empty', tokenizerUserDict: [] },
+  ])('should parse a $name tokenizerUserDict as undefined', ({ tokenizerUserDict }) => {
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      invertedIndexConfig: { ...vectorlessClass.invertedIndexConfig, tokenizerUserDict },
+    };
+    expect(classToCollection(cls).invertedIndex.tokenizerUserDict).toBeUndefined();
+  });
+
+  it.each([undefined, -1, 2.5])('should parse a quantizer with rescoreFactor %s', (rescoreFactor) => {
+    const cls: WeaviateClass = {
+      ...vectorlessClass,
+      vectorConfig: {
+        vec: {
+          vectorizer: { none: {} },
+          vectorIndexType: 'hfresh',
+          vectorIndexConfig: {
+            distance: 'cosine',
+            maxPostingSizeKB: 48,
+            searchProbe: 64,
+            replicas: 4,
+            rq: { enabled: true, bits: 1, rescoreLimit: 350, rescoreFactor },
+          },
+        },
+      },
+    };
+    const quantizer = (classToCollection(cls).vectorizers.vec.indexConfig as VectorIndexConfigHFresh)
+      .quantizer;
+    expect(quantizer).toEqual({ type: 'rq', bits: 1, rescoreLimit: 350, rescoreFactor });
   });
 });

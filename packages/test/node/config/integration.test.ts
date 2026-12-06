@@ -7,12 +7,13 @@ import {
   RQConfig,
   RerankerCohereConfig,
   VectorIndexConfigDynamic,
+  VectorIndexConfigFlat,
   VectorIndexConfigHFresh,
   VectorIndexConfigHNSW,
 } from '@weaviate/core/config/types';
 import { WeaviateUnsupportedFeatureError } from '@weaviate/core/errors';
 import weaviateV2 from '@weaviate/core/v2';
-import weaviate, { WeaviateClass, WeaviateClient } from '@weaviate/node';
+import weaviate, { Collection, TokenizerUserDict, WeaviateClass, WeaviateClient } from '@weaviate/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { requireAtLeast } from '../../version';
 
@@ -109,6 +110,21 @@ describe('Testing of the collection.config namespace', () => {
       await client.getWeaviateVersion().then((ver) => (ver.isAtLeast(1, 37, 5) ? 'hfresh' : 'hnsw'))
     );
     expect(config.vectorizers.default.vectorizer.name).toEqual('none');
+  });
+
+  requireAtLeast(1, 40, 0).it('should be able to get the config of a vectorless collection', async () => {
+    const collectionName = 'TestCollectionConfigGetVectorless';
+    await client.collections.create({ name: collectionName });
+    try {
+      const config = await client.collections.get(collectionName).config.get();
+      expect(config.name).toEqual(collectionName);
+      expect(config.vectorizers).toEqual({});
+
+      const all = await client.collections.listAll();
+      expect(all.map((c) => c.name)).toContain(collectionName);
+    } finally {
+      await client.collections.delete(collectionName);
+    }
   });
 
   it('should be able to get a collection with named vectors', async () => {
@@ -348,6 +364,98 @@ describe('Testing of the collection.config namespace', () => {
     expect(config.vectorizers.default.indexType).toEqual('hnsw');
     expect(config.vectorizers.default.properties).toBeUndefined();
     expect(config.vectorizers.default.vectorizer.name).toEqual('none');
+  });
+
+  requireAtLeast(1, 41, 0).describe('quantizer rescoreFactor', () => {
+    it.each([
+      {
+        name: 'pq',
+        create: weaviate.configure.vectorIndex.quantizer.pq,
+        update: weaviate.reconfigure.vectorIndex.quantizer.pq,
+      },
+      {
+        name: 'bq',
+        create: weaviate.configure.vectorIndex.quantizer.bq,
+        update: weaviate.reconfigure.vectorIndex.quantizer.bq,
+      },
+      {
+        name: 'sq',
+        create: weaviate.configure.vectorIndex.quantizer.sq,
+        update: weaviate.reconfigure.vectorIndex.quantizer.sq,
+      },
+      {
+        name: 'rq',
+        create: weaviate.configure.vectorIndex.quantizer.rq,
+        update: weaviate.reconfigure.vectorIndex.quantizer.rq,
+      },
+    ])('should set and update rescoreFactor on an HNSW $name quantizer', async ({ name, create, update }) => {
+      const collectionName = `TestCollectionConfigRescoreFactor${name.toUpperCase()}`;
+      await client.collections.delete(collectionName);
+      afters.push(() => client.collections.delete(collectionName));
+      const collection = await client.collections.create({
+        name: collectionName,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({
+            quantizer: create({ rescoreLimit: 30, rescoreFactor: 2.5 }),
+          }),
+        }),
+      });
+
+      let quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigHNSW).quantizer);
+      expect(quantizer?.type).toEqual(name);
+      expect(quantizer?.rescoreLimit).toEqual(30);
+      expect(quantizer?.rescoreFactor).toEqual(2.5);
+
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({
+            quantizer: update({ rescoreFactor: 4 }),
+          }),
+        }),
+      });
+
+      quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigHNSW).quantizer);
+      expect(quantizer?.rescoreLimit).toEqual(30);
+      expect(quantizer?.rescoreFactor).toEqual(4);
+    });
+
+    it('should set and update rescoreFactor on a flat rq quantizer', async () => {
+      const collectionName = 'TestCollectionConfigRescoreFactorFlatRQ';
+      await client.collections.delete(collectionName);
+      afters.push(() => client.collections.delete(collectionName));
+      const collection = await client.collections.create({
+        name: collectionName,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.flat({
+            quantizer: weaviate.configure.vectorIndex.quantizer.rq({ rescoreFactor: 2.5 }),
+          }),
+        }),
+      });
+
+      let quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigFlat).quantizer);
+      expect(quantizer?.type).toEqual('rq');
+      expect(quantizer?.rescoreFactor).toEqual(2.5);
+
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.flat({
+            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreFactor: 4 }),
+          }),
+        }),
+      });
+
+      quantizer = await collection.config
+        .get()
+        .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigFlat).quantizer);
+      expect(quantizer?.type).toEqual('rq');
+      expect(quantizer?.rescoreFactor).toEqual(4);
+    });
   });
 
   it('should be able to get the config of a collection with flat-bq', async () => {
@@ -738,6 +846,12 @@ describe('Testing of the collection.config namespace', () => {
           type: 'kmeans',
           distribution: 'log-normal',
         },
+        rescoreLimit: (await client.getWeaviateVersion().then((ver) => ver.isLowerThan(1, 41, 0)))
+          ? undefined
+          : -1,
+        rescoreFactor: (await client.getWeaviateVersion().then((ver) => ver.isLowerThan(1, 41, 0)))
+          ? undefined
+          : -1,
         type: 'pq',
       },
       type: 'hnsw',
@@ -855,6 +969,12 @@ describe('Testing of the collection.config namespace', () => {
           type: 'kmeans',
           distribution: 'log-normal',
         },
+        rescoreLimit: (await client.getWeaviateVersion().then((ver) => ver.isLowerThan(1, 41, 0)))
+          ? undefined
+          : -1,
+        rescoreFactor: (await client.getWeaviateVersion().then((ver) => ver.isLowerThan(1, 41, 0)))
+          ? undefined
+          : -1,
         type: 'pq',
       },
     });
@@ -934,6 +1054,32 @@ describe('Testing of the collection.config namespace', () => {
       expect(indexConfig.multiVector).toBeDefined();
       expect(indexConfig.multiVector?.aggregation).toEqual('maxSim');
       expect(indexConfig.multiVector?.encoding).toBeDefined();
+    }
+  );
+
+  requireAtLeast(1, 40, 6).it(
+    'should be able to create and get an HFresh multi-vector collection with encoding',
+    async () => {
+      const collectionName = 'TestCollectionConfigCreateHFreshWithMuveraEncoding';
+      afters.push(() => client.collections.delete(collectionName));
+      const collection = await client.collections.create({
+        name: collectionName,
+        vectorizers: weaviate.configure.vectorizer.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.hfresh({
+            multiVector: weaviate.configure.vectorIndex.multiVector.multiVector({
+              encoding: weaviate.configure.vectorIndex.multiVector.encoding.muvera(),
+            }),
+          }),
+        }),
+      });
+      const config = await collection.config.get();
+      expect(config.name).toEqual(collectionName);
+      expect(config.vectorizers.default.indexType).toEqual('hfresh');
+
+      const indexConfig = config.vectorizers.default.indexConfig as VectorIndexConfigHFresh;
+      expect(indexConfig.multiVector).toBeDefined();
+      expect(indexConfig.multiVector?.encoding?.type).toEqual('muvera');
+      expect(indexConfig.quantizer?.type).toEqual('rq');
     }
   );
 
@@ -1199,3 +1345,141 @@ describe('defaultVectorIndexType', () => {
     }
   });
 }, 120_000);
+
+requireAtLeast(1, 37, 2).describe('Reconfiguring the inverted index', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  it('should keep stopwordPresets when an update leaves them unset', async () => {
+    const name = `ReconfigureKeepsStopwordPresets_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ stopwordPresets: { fr: ['le', 'la'] } }),
+        vectorizers: weaviate.configure.vectors.none(),
+      });
+      await collection.config.update({
+        invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7, bm25k1: 1.1 }),
+      });
+      const config = await collection.config.get();
+      expect(config.invertedIndex.bm25.b).toEqual(0.7);
+      expect(config.invertedIndex.stopwordPresets).toEqual({ fr: ['le', 'la'] });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+
+  it('should keep the other bm25 parameter when an update sets only one', async () => {
+    const name = `ReconfigurePartialBm25_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        invertedIndex: weaviate.configure.invertedIndex({ bm25b: 0 }),
+        vectorizers: weaviate.configure.vectors.none(),
+      });
+      expect((await collection.config.get()).invertedIndex.bm25.b).toEqual(0);
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25k1: 1.5 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0.7 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0.7, k1: 1.5 });
+
+      await collection.config.update({ invertedIndex: weaviate.reconfigure.invertedIndex({ bm25b: 0 }) });
+      expect((await collection.config.get()).invertedIndex.bm25).toEqual({ b: 0, k1: 1.5 });
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+});
+
+requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  const ja = weaviate.configure.tokenizerUserDict('kagome_ja', {
+    Weaviate: 'We Aviate',
+    東京スカイツリー: '東京 スカイツリー',
+  });
+  const kr = weaviate.configure.tokenizerUserDict('kagome_kr', { 위비에이트: '위비 에이트' });
+
+  const withCollection = async (
+    prefix: string,
+    options: Omit<Parameters<WeaviateClient['collections']['create']>[0], 'name'>,
+    test: (collection: Collection) => Promise<void>
+  ) => {
+    const name = `${prefix}_${Date.now()}`;
+    try {
+      await test(
+        await client.collections.create({ name, vectorizers: weaviate.configure.vectors.none(), ...options })
+      );
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  };
+
+  it('should create a collection with user dictionaries for both Kagome tokenizers', () =>
+    withCollection(
+      'TokenizerUserDictCreate',
+      { invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja, kr] }) },
+      async (collection) => {
+        const config = await collection.config.get();
+        expect(config.invertedIndex.tokenizerUserDict).toEqual<TokenizerUserDict[]>([ja, kr]);
+      }
+    ));
+
+  it('should not report user dictionaries for a collection without them', () =>
+    withCollection('TokenizerUserDictAbsent', {}, async (collection) => {
+      const config = await collection.config.get();
+      expect(config.invertedIndex.tokenizerUserDict).toBeUndefined();
+    }));
+
+  it('should replace and remove user dictionaries on update', () =>
+    withCollection(
+      'TokenizerUserDictUpdate',
+      { invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja] }) },
+      async (collection) => {
+        await collection.config.update({
+          invertedIndex: weaviate.reconfigure.invertedIndex({ tokenizerUserDict: [kr] }),
+        });
+        expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toEqual([kr]);
+
+        await collection.config.update({
+          invertedIndex: weaviate.reconfigure.invertedIndex({ tokenizerUserDict: [] }),
+        });
+        expect((await collection.config.get()).invertedIndex.tokenizerUserDict).toBeUndefined();
+      }
+    ));
+
+  // Before 1.38.8, tokenizing kagome_ja text with a user dictionary hangs on the server.
+  // Needs ENABLE_TOKENIZER_KAGOME_JA (ci/docker-compose.yml).
+  requireAtLeast(1, 38, 8).it(
+    'should apply the dictionary when indexing and searching kagome_ja text',
+    async () => {
+      const properties = [
+        { name: 'title', dataType: 'text' as const, tokenization: weaviate.configure.tokenization.KAGOME_JA },
+      ];
+      // "Weaviate" is a single token by default; the dictionary splits it into "We" and "Aviate".
+      // The /tokenize endpoints ignore per-collection dictionaries, so search is the signal.
+      await withCollection('TokenizerUserDictPlain', { properties }, async (plain) => {
+        await withCollection(
+          'TokenizerUserDictSearch',
+          { properties, invertedIndex: weaviate.configure.invertedIndex({ tokenizerUserDict: [ja] }) },
+          async (withDict) => {
+            await plain.data.insert({ title: 'Weaviate' });
+            await withDict.data.insert({ title: 'Weaviate' });
+            expect((await plain.query.bm25('Aviate')).objects).toHaveLength(0);
+            expect((await withDict.query.bm25('Aviate')).objects).toHaveLength(1);
+            expect((await withDict.query.bm25('Weaviate')).objects).toHaveLength(1);
+          }
+        );
+      });
+    }
+  );
+});
