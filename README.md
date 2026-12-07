@@ -1,10 +1,19 @@
 # Weaviate JS/TS client <img alt='Weaviate logo' src='https://weaviate.io/img/site/weaviate-logo-light.png' width='148' align='right' />
 
+> **Deprecated.** `weaviate-client` is replaced by new packages. Use [`@weaviate/node`](https://www.npmjs.com/package/@weaviate/node) for Node.js, or [`@weaviate/web`](https://www.npmjs.com/package/@weaviate/web) for browsers and edge runtimes. The API is the same.
+>
+> ```bash
+> npm uninstall weaviate-client
+> npm install @weaviate/node
+> ```
+>
+> Then change your imports from `'weaviate-client'` to `'@weaviate/node'`.
+
 Official JS/TS client for easy interaction with a Weaviate instance.
 
 ## Documentation
 
-- [General Documentation](https://weaviate.io/developers/weaviate/client-libraries/typescript).
+- [General Documentation](https://docs.weaviate.io/weaviate/client-libraries/typescript).
 - [Client-specific Documentation](https://weaviate.github.io/typescript-client/)
 
 ## Support
