@@ -12,7 +12,9 @@ on:
 permissions: {}
 
 jobs:
-  # Only final vX.Y.Z tags. Other tags such as v3.15.3-wc or vtest never ask for approval.
+  # Final vX.Y.Z tags release @weaviate/core, node and web from main.
+  # vX.Y.Z-wc tags release weaviate-client from the weaviate-client branch.
+  # Other tags such as vnext or v3.16.0-rc.1 never ask for approval.
   check-tag:
     name: Check Tag
     if: >-
@@ -20,12 +22,19 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.path == '.github/workflows/main.yaml' &&
       startsWith(github.event.workflow_run.head_branch, 'v') &&
-      !contains(github.event.workflow_run.head_branch, '-')
+      (!contains(github.event.workflow_run.head_branch, '-') ||
+        endsWith(github.event.workflow_run.head_branch, '-wc'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read # resolve the tag and compare it with the branch
     outputs:
       release: ${{ steps.tag.outputs.release }}
+      version: ${{ steps.tag.outputs.version }}
+      packages: ${{ steps.tag.outputs.packages }}
+      branch: ${{ steps.tag.outputs.branch }}
+      docs: ${{ steps.tag.outputs.docs }}
+      url: ${{ steps.tag.outputs.url }}
     env:
       # The pusher picks the tag name: pass it via env, never into the script.
       TAG: ${{ github.event.workflow_run.head_branch }}
@@ -34,12 +43,52 @@ jobs:
       - name: Check the tag name
         id: tag
         run: |
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag: $TAG"
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          else
+          re='^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-wc)?$'
+          if [[ ! "$TAG" =~ $re ]]; then
             echo "Not a release tag, skipping: $TAG"
             echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Release tag: $TAG"
+          if [ -z "${BASH_REMATCH[5]}" ]; then
+            packages="@weaviate/core @weaviate/node @weaviate/web"
+            branch=main
+            docs=true
+            url=https://www.npmjs.com/package/@weaviate/node
+          else
+            packages=weaviate-client
+            branch=weaviate-client
+            docs=false
+            url=https://www.npmjs.com/package/weaviate-client
+          fi
+          {
+            echo "release=true"
+            echo "version=${BASH_REMATCH[1]}"
+            echo "packages=$packages"
+            echo "branch=$branch"
+            echo "docs=$docs"
+            echo "url=$url"
+          } >> "$GITHUB_OUTPUT"
+
+      # Fails a tag on the wrong branch before anyone is asked to approve it.
+      # publish checks again, since the approval can come much later.
+      - name: Check the tagged commit
+        if: steps.tag.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ steps.tag.outputs.branch }}
+        run: |
+          sha=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [ "$sha" != "$HEAD_SHA" ]; then
+            echo "Tag $TAG points at $sha, but Main ran on $HEAD_SHA"
+            exit 1
+          fi
+          status=$(gh api "repos/$REPO/compare/$sha...refs/heads/$BRANCH" --jq .status)
+          if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
+            echo "Tagged commit $sha is not on $BRANCH ($status)"
+            exit 1
           fi
 
   # One job, so a re-run re-checks before it publishes.
@@ -52,7 +101,7 @@ jobs:
     # Waits for a second person's approval.
     environment:
       name: npm
-      url: https://www.npmjs.com/package/@weaviate/node
+      url: ${{ needs.check-tag.outputs.url }}
     permissions:
       contents: read
       actions: read # download the tarballs from the Main run
@@ -61,6 +110,9 @@ jobs:
       # The pusher picks the tag name: pass it via env, never into the script.
       TAG: ${{ github.event.workflow_run.head_branch }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      VERSION: ${{ needs.check-tag.outputs.version }}
+      PACKAGES: ${{ needs.check-tag.outputs.packages }}
+      BRANCH: ${{ needs.check-tag.outputs.branch }}
     steps:
       # Checks through the API, with no checkout, so no pusher-named ref is fetched.
       - name: Check the tag
@@ -68,7 +120,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          case "$BRANCH" in
+            main) want="v$VERSION" ;;
+            weaviate-client) want="v$VERSION-wc" ;;
+            *) want="" ;;
+          esac
+          if [ -z "$VERSION" ] || [ "$TAG" != "$want" ]; then
             echo "Not a release tag: $TAG"
             exit 1
           fi
@@ -77,9 +134,9 @@ jobs:
             echo "Tag $TAG points at $sha, but Main ran on $HEAD_SHA"
             exit 1
           fi
-          status=$(gh api "repos/$REPO/compare/$sha...refs/heads/main" --jq .status)
+          status=$(gh api "repos/$REPO/compare/$sha...refs/heads/$BRANCH" --jq .status)
           if [ "$status" != "ahead" ] && [ "$status" != "identical" ]; then
-            echo "Tagged commit $sha is not on main ($status)"
+            echo "Tagged commit $sha is not on $BRANCH ($status)"
             exit 1
           fi
 
@@ -100,37 +157,37 @@ jobs:
       # Approving an older release after a newer one would move latest and the docs back.
       - name: Check the version is not older than latest
         run: |
-          version="${TAG#v}"
-          for name in core node web; do
-            latest=$(npm view "@weaviate/$name" dist-tags.latest)
+          for name in $PACKAGES; do
+            latest=$(npm view "$name" dist-tags.latest)
             if [ -z "$latest" ]; then
-              echo "No latest dist-tag found for @weaviate/$name"
+              echo "No latest dist-tag found for $name"
               exit 1
             fi
-            if ! printf '%s\n' "$latest" "$version" | sort -V -C; then
-              echo "@weaviate/$name: publishing $version would move latest back from $latest to $version and overwrite the docs"
+            if ! printf '%s\n' "$latest" "$VERSION" | sort -V -C; then
+              echo "$name: publishing $VERSION would move latest back from $latest to $VERSION"
               exit 1
             fi
           done
 
-      # Fails unless the artifact holds exactly the three tarballs for this version,
-      # and each tarball's own package.json names @weaviate/<name> at that version.
+      # Fails unless the artifact holds exactly one tarball per package for this version,
+      # and each tarball's own package.json names that package at that version.
       # A filename proves nothing, so npm reads the name and version from inside the tarball.
       - name: Check the packages
         run: |
-          version="${TAG#v}"
+          # npm pack names @weaviate/core weaviate-core-<version>.tgz.
+          tarball() { local n="${1#@}"; echo "${n/\//-}-$VERSION.tgz"; }
           dir="$RUNNER_TEMP/tarballs"
-          expected=$(printf '%s\n' "weaviate-core-$version.tgz" "weaviate-node-$version.tgz" "weaviate-web-$version.tgz" | sort)
+          expected=$(for name in $PACKAGES; do tarball "$name"; done | sort)
           actual=$(find "$dir" -mindepth 1 -printf '%P\n' | sort)
           if [ "$actual" != "$expected" ]; then
             echo "Expected:"; echo "$expected"
             echo "Found:"; echo "$actual"
             exit 1
           fi
-          for name in core node web; do
-            f="$dir/weaviate-$name-$version.tgz"
+          for name in $PACKAGES; do
+            f="$dir/$(tarball "$name")"
             id=$(npm pack --dry-run --json --ignore-scripts "$f" | jq -r '.[0].id')
-            if [ "$id" != "@weaviate/$name@$version" ]; then
+            if [ "$id" != "$name@$VERSION" ]; then
               echo "$f is $id, tag is $TAG"
               exit 1
             fi
@@ -142,11 +199,12 @@ jobs:
       - name: Publish to npm
         working-directory: ${{ runner.temp }}
         run: |
-          version="${TAG#v}"
+          # npm pack names @weaviate/core weaviate-core-<version>.tgz.
+          tarball() { local n="${1#@}"; echo "${n/\//-}-$VERSION.tgz"; }
           # True if npm has the version, false on E404, exits on any other error.
           published() {
             local out
-            if out=$(npm view "@weaviate/$1@$version" version 2>&1); then
+            if out=$(npm view "$1@$VERSION" version 2>&1); then
               return 0
             fi
             if grep -q E404 <<<"$out"; then
@@ -155,24 +213,26 @@ jobs:
             echo "$out"
             exit 1
           }
-          for name in core node web; do
+          for name in $PACKAGES; do
             if published "$name"; then
-              echo "@weaviate/$name@$version is already on npm, skipping"
+              echo "$name@$VERSION is already on npm, skipping"
               continue
             fi
-            npm publish "$RUNNER_TEMP/tarballs/weaviate-$name-$version.tgz" --tag latest --ignore-scripts --dry-run
+            npm publish "$RUNNER_TEMP/tarballs/$(tarball "$name")" --tag latest --ignore-scripts --dry-run
           done
-          for name in core node web; do
+          for name in $PACKAGES; do
             if published "$name"; then
-              echo "@weaviate/$name@$version is already on npm, skipping"
+              echo "$name@$VERSION is already on npm, skipping"
               continue
             fi
-            npm publish "$RUNNER_TEMP/tarballs/weaviate-$name-$version.tgz" --tag latest --ignore-scripts
+            npm publish "$RUNNER_TEMP/tarballs/$(tarball "$name")" --tag latest --ignore-scripts
           done
 
+  # The docs are for the @weaviate packages, and a -wc Main run uploads none.
   docs:
     name: Deploy Docs
-    needs: [publish]
+    needs: [check-tag, publish]
+    if: needs.check-tag.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
