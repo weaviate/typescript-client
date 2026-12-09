@@ -73,7 +73,7 @@ export interface IConnection {
 }
 
 export default class ConnectionREST implements IConnection {
-  private apiKey?: string;
+  #apiKey?: string;
   private headers?: Headers;
   protected authEnabled: boolean;
   public readonly host: string;
@@ -103,7 +103,7 @@ export default class ConnectionREST implements IConnection {
       return true;
     }
     if (params.apiKey) {
-      this.apiKey = params.apiKey?.apiKey;
+      this.#apiKey = params.apiKey?.apiKey;
       return true;
     }
     return false;
@@ -189,8 +189,8 @@ export default class ConnectionREST implements IConnection {
   };
 
   login = async () => {
-    if (this.apiKey) {
-      return this.apiKey;
+    if (this.#apiKey) {
+      return this.#apiKey;
     }
 
     if (!this.oidcAuth) {

@@ -375,10 +375,14 @@ class ClientCredentialsAuthenticator implements OidcAuthFlow {
 
 export class ApiKey {
   readonly kind = 'api_key';
-  public readonly apiKey: string;
+  readonly #apiKey: string;
 
   constructor(apiKey: string) {
-    this.apiKey = apiKey;
+    this.#apiKey = apiKey;
+  }
+
+  get apiKey(): string {
+    return this.#apiKey;
   }
 }
 
