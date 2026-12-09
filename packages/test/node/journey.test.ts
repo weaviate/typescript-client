@@ -19,7 +19,7 @@ describe('Journey testing of the client using a WCD cluster', () => {
     client = await weaviate.connectToWeaviateCloud(
       'https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud',
       {
-        authCredentials: 'NOg5AliYnrN6z7dZDuGv7SLVKhTabAaSTKS7',
+        authCredentials: process.env.WCS_JOURNEY_KEY,
       }
     );
   });

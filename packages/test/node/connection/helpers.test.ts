@@ -2,7 +2,7 @@ import weaviate from '@weaviate/node';
 import { describe, expect, it } from 'vitest';
 
 const WCD_URL = 'https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud';
-const WCD_KEY = 'cy4ua772mBlMdfw3YnclqAWzFhQt0RLIN0sl';
+const WCD_KEY = process.env.WCS_JOURNEY_KEY as string;
 
 describe('Testing of the connection helper methods', () => {
   it('should connect to a WCS cluster', () => {
