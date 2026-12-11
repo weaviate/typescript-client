@@ -22,6 +22,8 @@ import {
   RerankerContextualAIConfig,
   RerankerJinaAIConfig,
   RerankerNvidiaConfig,
+  RerankerOpenAIConfig,
+  RerankerTypeSafeAIConfig,
   RerankerTransformersConfig,
   RerankerVoyageAIConfig,
   ShardingConfigCreate,
@@ -2392,6 +2394,50 @@ describe('Unit testing of the reranker factory class', () => {
     });
     expect(config).toEqual<ModuleConfig<'reranker-nvidia', RerankerNvidiaConfig | undefined>>({
       name: 'reranker-nvidia',
+      config: {
+        baseURL: 'base-url',
+        model: 'model',
+      },
+    });
+  });
+
+  it('should create the correct RerankerOpenAIConfig type with required & default values', () => {
+    const config = configure.reranker.openai();
+    expect(config).toEqual<ModuleConfig<'reranker-openai', RerankerOpenAIConfig | undefined>>({
+      name: 'reranker-openai',
+      config: undefined,
+    });
+  });
+
+  it('should create the correct RerankerOpenAIConfig type with all values', () => {
+    const config = configure.reranker.openai({
+      baseURL: 'base-url',
+      model: 'model',
+    });
+    expect(config).toEqual<ModuleConfig<'reranker-openai', RerankerOpenAIConfig | undefined>>({
+      name: 'reranker-openai',
+      config: {
+        baseURL: 'base-url',
+        model: 'model',
+      },
+    });
+  });
+
+  it('should create the correct RerankerTypeSafeAIConfig type with required & default values', () => {
+    const config = configure.reranker.typesafeai();
+    expect(config).toEqual<ModuleConfig<'reranker-typesafeai', RerankerTypeSafeAIConfig | undefined>>({
+      name: 'reranker-typesafeai',
+      config: undefined,
+    });
+  });
+
+  it('should create the correct RerankerTypeSafeAIConfig type with all values', () => {
+    const config = configure.reranker.typesafeai({
+      baseURL: 'base-url',
+      model: 'model',
+    });
+    expect(config).toEqual<ModuleConfig<'reranker-typesafeai', RerankerTypeSafeAIConfig | undefined>>({
+      name: 'reranker-typesafeai',
       config: {
         baseURL: 'base-url',
         model: 'model',
