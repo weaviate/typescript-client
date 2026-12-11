@@ -1,4 +1,4 @@
-import { OidcAuthenticator, AuthClientCredentials } from '@weaviate/core/connection/auth';
+import { AuthClientCredentials, OidcAuthenticator } from '@weaviate/core/connection/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('OidcAuthenticator background token refresh', () => {

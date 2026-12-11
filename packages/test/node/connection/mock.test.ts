@@ -1,5 +1,6 @@
 import express from 'express';
 import { Server as HttpServer } from 'http';
+import { inspect } from 'util';
 import { afterAll, beforeAll, describe, expect, it, vitest } from 'vitest';
 
 import Connection from '@weaviate/core/connection';
@@ -342,6 +343,28 @@ describe('Mock testing of timeout behaviour', () => {
     ));
   it('should timeout when calling gRPC Aggregate', () =>
     expect(collection.aggregate.overAll()).rejects.toThrow(WeaviateRequestTimeoutError));
+
+  afterAll(() => Promise.all([servers.rest.close(), servers.grpc.shutdown()]));
+});
+
+describe('Mock testing of API key privacy', () => {
+  const apiKey = 'mock-api-key-abcd123';
+  let servers: {
+    rest: HttpServer;
+    grpc: GrpcServer;
+  };
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    servers = await makeMockServers('1.29.0', 8962, 'localhost:8963');
+    client = await weaviate.connectToLocal({ port: 8962, grpcPort: 8963, authCredentials: apiKey });
+  });
+
+  it('should not expose the API key when a collection is serialized or inspected', () => {
+    const collection = client.collections.use(COLLECTION_NAME);
+    expect(JSON.stringify(collection)).not.toContain(apiKey);
+    expect(inspect(collection, { depth: null, showHidden: true })).not.toContain(apiKey);
+  });
 
   afterAll(() => Promise.all([servers.rest.close(), servers.grpc.shutdown()]));
 });
