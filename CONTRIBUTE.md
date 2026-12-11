@@ -27,6 +27,16 @@ AKA: smart commits
 
 If you create a pull request without smart commits, the pull request will be [squashed into](https://blog.github.com/2016-04-01-squash-your-commits/) one git commit.
 
+### Releasing
+
+Releases of the `@weaviate/*` packages go through a pull request, like any other change to main.
+
+1. Run `tools/prepare_release.sh VERSION` from a clean working tree. It bumps the package versions on a `chore/release-vVERSION` branch, pushes it and opens a PR to main.
+2. Get the PR approved and merge it.
+3. Run `tools/tag_release.sh VERSION`. It tags the merged commit on main. Push the tag with the command it prints.
+
+The tag starts the release workflow. Approve the run in the `npm` environment to publish.
+
 ### Contributor License Agreement
 
 Contributions to Weaviate TypeScript client must be accompanied by a Contributor License Agreement. You (or your employer) retain the copyright to your contribution; this simply gives us permission to use and redistribute your contributions as part of Weaviate TypeScript client. Go to [this page](https://www.semi.technology/playbooks/misc/contributor-license-agreement.html) to read the current agreement.
