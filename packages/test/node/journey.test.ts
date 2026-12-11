@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const WCD_URL = 'https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud';
 const WCD_KEY = process.env.WCS_JOURNEY_KEY;
 
-(WCD_KEY ? describe : describe.skip)('Journey testing of the client using a WCD cluster', () => {
+describe.skipIf(!WCD_KEY)('Journey testing of the client using a WCD cluster', () => {
   let client: WeaviateClient;
   const collectionName = `MyTSTestingCollection_${Date.now()}`;
 
