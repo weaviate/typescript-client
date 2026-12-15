@@ -232,7 +232,6 @@ describe('Unit testing of Serialize', () => {
         diversity: Diversity.mmr({
           balance: 1,
           limit: 2,
-          minDistance: 0.1,
         }),
       }
     );
@@ -256,7 +255,6 @@ describe('Unit testing of Serialize', () => {
           mmr: {
             balance: 1,
             limit: 2,
-            minDistance: 0.1,
           },
         },
       }),
@@ -408,7 +406,6 @@ describe('Unit testing of Serialize', () => {
           concepts: ['good'],
           force: 0.6,
         },
-        diversity: Diversity.mmr({ limit: 2, minDistance: 0.1 }),
       }
     );
     expect(args).toEqual<SearchNearTextArgs>({
@@ -424,7 +421,6 @@ describe('Unit testing of Serialize', () => {
           concepts: ['good'],
           force: 0.6,
         }),
-        selection: { mmr: { limit: 2, minDistance: 0.1 } },
       }),
       metadata: MetadataRequest.fromPartial({ uuid: true }),
     });
@@ -1124,6 +1120,42 @@ describe('Unit testing of Serialize', () => {
         expect(out.conditions[0].propertyValue?.modifier).toEqual(expected);
       }
     );
+  });
+
+  describe('MMR diversity', () => {
+    it('should send minDistance in the selection of a near query', () => {
+      const args = Serialize.search.nearText(
+        { query: 'test' },
+        { diversity: Diversity.mmr({ limit: 2, minDistance: 0.1 }) }
+      );
+      expect(args.nearText?.selection?.mmr?.minDistance).toEqual(0.1);
+    });
+
+    it('should send minDistance in the selection of a hybrid query', async () => {
+      const args = await Serialize.search.hybrid(
+        { query: 'test', supportsVectors: true },
+        { diversity: Diversity.mmr({ limit: 2, minDistance: 0.1 }) }
+      );
+      expect(args.hybridSearch?.selection?.mmr?.minDistance).toEqual(0.1);
+    });
+
+    it('should leave minDistance unset when it is not given', async () => {
+      const diversity = Diversity.mmr({ limit: 2 });
+      const near = Serialize.search.nearText({ query: 'test' }, { diversity });
+      const hybrid = await Serialize.search.hybrid({ query: 'test', supportsVectors: true }, { diversity });
+      expect(near.nearText?.selection?.mmr?.limit).toEqual(2);
+      expect(near.nearText?.selection?.mmr?.minDistance).toBeUndefined();
+      expect(hybrid.hybridSearch?.selection?.mmr?.limit).toEqual(2);
+      expect(hybrid.hybridSearch?.selection?.mmr?.minDistance).toBeUndefined();
+    });
+
+    it('should send an explicit minDistance of 0', async () => {
+      const diversity = Diversity.mmr({ limit: 2, minDistance: 0 });
+      const near = Serialize.search.nearText({ query: 'test' }, { diversity });
+      const hybrid = await Serialize.search.hybrid({ query: 'test', supportsVectors: true }, { diversity });
+      expect(near.nearText?.selection?.mmr?.minDistance).toBe(0);
+      expect(hybrid.hybridSearch?.selection?.mmr?.minDistance).toBe(0);
+    });
   });
 });
 
