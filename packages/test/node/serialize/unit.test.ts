@@ -232,6 +232,7 @@ describe('Unit testing of Serialize', () => {
         diversity: Diversity.mmr({
           balance: 1,
           limit: 2,
+          minDistance: 0.1,
         }),
       }
     );
@@ -255,6 +256,7 @@ describe('Unit testing of Serialize', () => {
           mmr: {
             balance: 1,
             limit: 2,
+            minDistance: 0.1,
           },
         },
       }),
@@ -406,6 +408,7 @@ describe('Unit testing of Serialize', () => {
           concepts: ['good'],
           force: 0.6,
         },
+        diversity: Diversity.mmr({ limit: 2, minDistance: 0.1 }),
       }
     );
     expect(args).toEqual<SearchNearTextArgs>({
@@ -421,6 +424,7 @@ describe('Unit testing of Serialize', () => {
           concepts: ['good'],
           force: 0.6,
         }),
+        selection: { mmr: { limit: 2, minDistance: 0.1 } },
       }),
       metadata: MetadataRequest.fromPartial({ uuid: true }),
     });

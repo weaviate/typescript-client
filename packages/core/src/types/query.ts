@@ -235,6 +235,7 @@ export type MMR = {
   type: 'mmr';
   limit?: number;
   balance?: number;
+  minDistance?: number;
 };
 
 export class DiversityGuards {
