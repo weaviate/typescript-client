@@ -145,7 +145,7 @@ export type PropertyConfigCreate<T> = T extends undefined
 /** The base class for creating a reference configuration. */
 export type ReferenceConfigBaseCreate<T> = {
   /** The name of the reference. If no generic passed, the type is string. If a generic is passed, the type is a union of the keys labelled as CrossReference<T>. */
-  name: T extends undefined ? string : RefKeys<T>;
+  name: T extends undefined ? string : string extends keyof T ? string : RefKeys<T>;
   /** The description of the reference. */
   description?: string;
 };
