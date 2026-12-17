@@ -717,6 +717,55 @@ describe('Unit testing of the MergeWithExisting class', () => {
   });
 
   it.each([
+    { name: 'an unknown named update', vectorConfig: { a: {} }, update: efUpdate('zzz'), missing: 'zzz' },
+    {
+      name: 'an unknown name in an array',
+      vectorConfig: { a: {} },
+      update: [efUpdate('zzz')],
+      missing: 'zzz',
+    },
+    {
+      name: 'a valid and an unknown name in an array',
+      vectorConfig: { a: { vectorIndexConfig: hnswIndex } },
+      update: [efUpdate('a'), efUpdate('zzz')],
+      missing: 'zzz',
+    },
+    {
+      name: 'an unnamed update without a default vector',
+      vectorConfig: { a: {} },
+      update: efUpdate(),
+      missing: 'default',
+    },
+    {
+      name: 'an inherited property name',
+      vectorConfig: { a: {} },
+      update: efUpdate('constructor'),
+      missing: 'constructor',
+    },
+    {
+      name: 'a named update on a legacy collection',
+      vectorConfig: undefined,
+      update: efUpdate('a'),
+      missing: 'a',
+    },
+  ])('should reject $name', ({ vectorConfig, update, missing }) => {
+    expect(() =>
+      MergeWithExisting.schema(
+        { class: 'X', vectorConfig: vectorConfig as WeaviateVectorsConfig, vectorIndexConfig: hnswIndex },
+        { vectorizers: update }
+      )
+    ).toThrow(`Vector config with name ${missing} does not exist in the existing vector config`);
+  });
+
+  it.each([undefined, 'default'])('should update the legacy vector index with the name %s', (name) => {
+    const merged = MergeWithExisting.schema(
+      { class: 'X', vectorIndexConfig: deepCopy(hnswIndex) },
+      { vectorizers: efUpdate(name) }
+    );
+    expect(merged.vectorIndexConfig).toStrictEqual({ ...hnswIndex, ef: 50 });
+  });
+
+  it.each([
     {
       name: 'multiTenancy',
       merge: () =>

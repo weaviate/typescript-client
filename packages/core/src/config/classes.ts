@@ -39,6 +39,11 @@ import {
 const withoutUndefined = <T extends object>(obj: T): Partial<T> =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+const unknownVectorError = (name: string) =>
+  new WeaviateInvalidInputError(
+    `Vector config with name ${name} does not exist in the existing vector config`
+  );
+
 export class MergeWithExisting {
   static schema(current: WeaviateClass, update?: CollectionConfigUpdate<any>): WeaviateClass {
     if (update === undefined) return current;
@@ -77,6 +82,8 @@ export class MergeWithExisting {
         };
         current.vectorConfig = MergeWithExisting.vectors(current.vectorConfig, [updateVectorizers]);
       } else {
+        const name = update.vectorizers.name;
+        if (name !== undefined && name !== 'default') throw unknownVectorError(name);
         current.vectorIndexConfig = update.vectorizers?.vectorIndex
           ? update.vectorizers.vectorIndex.name === 'hnsw'
             ? MergeWithExisting.hnsw(current.vectorIndexConfig, update.vectorizers.vectorIndex.config)
@@ -184,18 +191,17 @@ export class MergeWithExisting {
   ): WeaviateVectorsConfig {
     if (current === undefined) throw Error('Vector index config is missing from the class schema.');
     update.forEach((v) => {
+      if (!Object.hasOwn(current, v.name)) throw unknownVectorError(v.name);
       const existing = current[v.name];
-      if (existing !== undefined) {
-        current[v.name].vectorIndexConfig = v.vectorIndex
-          ? v.vectorIndex.name === 'hnsw'
-            ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)
-            : v.vectorIndex.name === 'hfresh'
-            ? MergeWithExisting.hfresh(existing.vectorIndexConfig, v.vectorIndex.config)
-            : v.vectorIndex.name === 'dynamic'
-            ? MergeWithExisting.dynamic(existing.vectorIndexConfig, v.vectorIndex.config)
-            : MergeWithExisting.flat(existing.vectorIndexConfig, v.vectorIndex.config)
-          : existing.vectorIndexConfig;
-      }
+      current[v.name].vectorIndexConfig = v.vectorIndex
+        ? v.vectorIndex.name === 'hnsw'
+          ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)
+          : v.vectorIndex.name === 'hfresh'
+          ? MergeWithExisting.hfresh(existing.vectorIndexConfig, v.vectorIndex.config)
+          : v.vectorIndex.name === 'dynamic'
+          ? MergeWithExisting.dynamic(existing.vectorIndexConfig, v.vectorIndex.config)
+          : MergeWithExisting.flat(existing.vectorIndexConfig, v.vectorIndex.config)
+        : existing.vectorIndexConfig;
     });
     return current;
   }

@@ -1594,4 +1594,33 @@ requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
       await client.collections.delete(name).catch(() => undefined);
     }
   });
+
+  it('should reject an update with an unknown vector name and leave the config unchanged', async () => {
+    const name = `ReconfigureUnknownVector_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        vectorizers: weaviate.configure.vectors.selfProvided({
+          name: 'a',
+          vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({ ef: 99 }),
+        }),
+      });
+      const before = await collection.config.get();
+      const efUpdate = (vector: string) =>
+        weaviate.reconfigure.vectors.update({
+          name: vector,
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({ ef: 50 }),
+        });
+      const expectRejected = (update: Promise<void>) =>
+        expect(update).rejects.toThrow(
+          'Vector config with name zzz does not exist in the existing vector config'
+        );
+      await expectRejected(collection.config.update({ vectorizers: efUpdate('zzz') }));
+      await expectRejected(collection.config.update({ vectorizers: [efUpdate('zzz')] }));
+      await expectRejected(collection.config.update({ vectorizers: [efUpdate('a'), efUpdate('zzz')] }));
+      expect(await collection.config.get()).toEqual(before);
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
 });
