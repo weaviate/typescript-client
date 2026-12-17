@@ -343,7 +343,7 @@ const reconfigure = {
    * See [the docs](https://weaviate.io/developers/weaviate/concepts/replication-architecture#replication-vs-sharding) for more details.
    *
    * @param {boolean} [options.asyncEnabled] Whether to enable asynchronous replication.
-   * @param {AsyncReplicationConfig} [options.asyncConfig] The asynchronous replication configuration to update.
+   * @param {AsyncReplicationConfig} [options.asyncConfig] The asynchronous replication configuration to update. It replaces the whole stored object, so omitted fields go back to the server defaults.
    * @param {ReplicationDeletionStrategy} [options.deletionStrategy] The deletion strategy to update when replication conflicts are detected between deletes and reads.
    * @param {number} [options.factor] The replication factor to update.
    */
