@@ -9,7 +9,7 @@ if (/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) {
   await Promise.all(
     ['core', 'node', 'web'].map(async (name) => {
       const pkg = JSON.parse(await readFile(`packages/${name}/package.json`, 'utf8'));
-      assert.equal(pkg.version, version, `@weaviate/${name}: run tools/prepare_release.sh before tagging`);
+      assert.equal(pkg.version, version, `@weaviate/${name}: merge the release PR from tools/prepare_release.sh before tagging`);
     })
   );
   if (process.env.GITHUB_OUTPUT) {
