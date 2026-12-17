@@ -549,6 +549,213 @@ describe('Unit testing of the MergeWithExisting class', () => {
       } as RerankerCohereConfig,
     });
   });
+
+  const mergeIndex = (current: any, vectorIndex: any) =>
+    MergeWithExisting.vectors({ name: { vectorIndexConfig: deepCopy(current) } }, [
+      { name: 'name', vectorIndex },
+    ]).name.vectorIndexConfig;
+  const hfreshIndex = {
+    distance: 'cosine',
+    maxPostingSizeKB: 48,
+    searchProbe: 80,
+    rq: { enabled: true, bits: 1, rescoreLimit: 350 },
+  };
+  const hnswIndex = { distance: 'cosine', ef: 99, efConstruction: 128 };
+  const { quantizer } = reconfigure.vectorIndex;
+
+  it.each([
+    {
+      name: 'an hfresh RQ rescoreLimit',
+      current: hfreshIndex,
+      update: reconfigure.vectorIndex.hfresh({ quantizer: quantizer.rq({ rescoreLimit: 30 }) }),
+      want: { ...hfreshIndex, rq: { enabled: true, bits: 1, rescoreLimit: 30 } },
+    },
+    {
+      name: 'undefined hfresh options',
+      current: hfreshIndex,
+      update: reconfigure.vectorIndex.hfresh({
+        searchProbe: undefined,
+        quantizer: quantizer.rq({ bits: undefined, rescoreLimit: 0 }),
+      }),
+      want: { ...hfreshIndex, rq: { enabled: true, bits: 1, rescoreLimit: 0 } },
+    },
+    {
+      name: 'an hfresh maxPostingSizeKb',
+      current: hfreshIndex,
+      update: reconfigure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
+      want: { ...hfreshIndex, maxPostingSizeKB: 96 },
+    },
+    {
+      name: 'an undefined hfresh maxPostingSizeKb',
+      current: hfreshIndex,
+      update: reconfigure.vectorIndex.hfresh({ maxPostingSizeKb: undefined, searchProbe: 100 }),
+      want: { ...hfreshIndex, searchProbe: 100 },
+    },
+    {
+      name: 'an hfresh maxPostingSizeKB from plain JS',
+      current: hfreshIndex,
+      update: reconfigure.vectorIndex.hfresh({ maxPostingSizeKB: 120 } as any),
+      want: { ...hfreshIndex, maxPostingSizeKB: 120 },
+    },
+    {
+      name: 'undefined hnsw and RQ options',
+      current: { ...hnswIndex, rq: { enabled: true, bits: 1, rescoreLimit: 20 } },
+      update: reconfigure.vectorIndex.hnsw({
+        ef: undefined,
+        quantizer: quantizer.rq({ bits: undefined, rescoreLimit: 60 }),
+      }),
+      want: { ...hnswIndex, rq: { enabled: true, bits: 1, rescoreLimit: 60 } },
+    },
+    {
+      name: 'undefined BQ options',
+      current: { ...hnswIndex, bq: { enabled: true, rescoreLimit: 25 } },
+      update: reconfigure.vectorIndex.hnsw({
+        quantizer: quantizer.bq({ rescoreLimit: undefined, cache: false }),
+      }),
+      want: { ...hnswIndex, bq: { enabled: true, rescoreLimit: 25, cache: false } },
+    },
+    {
+      name: 'undefined SQ options',
+      current: { ...hnswIndex, sq: { enabled: true, rescoreLimit: 25, trainingLimit: 1000 } },
+      update: reconfigure.vectorIndex.hnsw({
+        quantizer: quantizer.sq({ rescoreLimit: undefined, trainingLimit: 2000 }),
+      }),
+      want: { ...hnswIndex, sq: { enabled: true, rescoreLimit: 25, trainingLimit: 2000 } },
+    },
+    {
+      name: 'undefined PQ options',
+      current: {
+        ...hnswIndex,
+        pq: {
+          enabled: true,
+          centroids: 256,
+          trainingLimit: 5000,
+          encoder: { type: 'tile', distribution: 'normal' },
+        },
+      },
+      update: reconfigure.vectorIndex.hnsw({
+        quantizer: quantizer.pq({ trainingLimit: undefined, centroids: 128 }),
+      }),
+      want: {
+        ...hnswIndex,
+        pq: {
+          enabled: true,
+          centroids: 128,
+          trainingLimit: 5000,
+          encoder: { type: 'tile', distribution: 'normal' },
+        },
+      },
+    },
+    {
+      name: 'undefined flat options',
+      current: {
+        distance: 'cosine',
+        vectorCacheMaxObjects: 5000,
+        pq: { enabled: false },
+        bq: { enabled: true, cache: true, rescoreLimit: 25 },
+      },
+      update: reconfigure.vectorIndex.flat({
+        vectorCacheMaxObjects: undefined,
+        quantizer: quantizer.bq({ cache: undefined, rescoreLimit: 40 }),
+      }),
+      want: {
+        distance: 'cosine',
+        vectorCacheMaxObjects: 5000,
+        pq: { enabled: false },
+        bq: { enabled: true, cache: true, rescoreLimit: 40 },
+      },
+    },
+    {
+      name: 'a dynamic update without a threshold',
+      current: { distance: 'cosine', threshold: 5000, hnsw: hnswIndex, flat: { distance: 'cosine' } },
+      update: reconfigure.vectorIndex.dynamic({ hnsw: { ef: 50 } }),
+      want: {
+        distance: 'cosine',
+        threshold: 5000,
+        hnsw: { ...hnswIndex, ef: 50 },
+        flat: { distance: 'cosine' },
+        type: 'dynamic',
+      },
+    },
+  ])('should keep the stored vector index values with $name', ({ current, update, want }) => {
+    expect(mergeIndex(current, update)).toStrictEqual(want);
+  });
+
+  it('should reject a quantizer other than RQ on an hfresh index', () => {
+    expect(() =>
+      mergeIndex(hfreshIndex, reconfigure.vectorIndex.hfresh({ quantizer: quantizer.pq() }))
+    ).toThrow('Cannot update the quantizer type of an enabled vector index.');
+  });
+
+  const efUpdate = (name?: string) =>
+    reconfigure.vectors.update({ name, vectorIndexConfig: reconfigure.vectorIndex.hnsw({ ef: 50 }) });
+  it.each([
+    {
+      name: 'a named update',
+      vectorConfig: { a: { vectorIndexConfig: hnswIndex }, default: { vectorIndexConfig: hnswIndex } },
+      update: efUpdate('a'),
+      want: { a: { vectorIndexConfig: { ...hnswIndex, ef: 50 } }, default: { vectorIndexConfig: hnswIndex } },
+    },
+    {
+      name: 'a named update without a default vector',
+      vectorConfig: { a: { vectorIndexConfig: hnswIndex } },
+      update: efUpdate('a'),
+      want: { a: { vectorIndexConfig: { ...hnswIndex, ef: 50 } } },
+    },
+    {
+      name: 'an unnamed update',
+      vectorConfig: { a: { vectorIndexConfig: hnswIndex }, default: { vectorIndexConfig: hnswIndex } },
+      update: efUpdate(),
+      want: { a: { vectorIndexConfig: hnswIndex }, default: { vectorIndexConfig: { ...hnswIndex, ef: 50 } } },
+    },
+  ])('should merge only the targeted vector with $name', ({ vectorConfig, update, want }) => {
+    const merged = MergeWithExisting.schema(
+      { class: 'X', vectorConfig: deepCopy(vectorConfig) },
+      { vectorizers: update }
+    );
+    expect(merged.vectorConfig).toStrictEqual(want);
+  });
+
+  it.each([
+    {
+      name: 'multiTenancy',
+      merge: () =>
+        MergeWithExisting.multiTenancy(
+          { ...multiTenancyConfig, autoTenantActivation: true },
+          reconfigure.multiTenancy({ autoTenantCreation: true })
+        ),
+      want: { enabled: true, autoTenantActivation: true, autoTenantCreation: true },
+    },
+    {
+      name: 'replication',
+      merge: () =>
+        MergeWithExisting.replication(
+          { factor: 3, asyncEnabled: false, deletionStrategy: 'TimeBasedResolution' },
+          reconfigure.replication({ asyncEnabled: true })
+        ),
+      want: { factor: 3, asyncEnabled: true, deletionStrategy: 'TimeBasedResolution' },
+    },
+    {
+      name: 'generative',
+      merge: () =>
+        MergeWithExisting.generative(
+          deepCopy(moduleConfig),
+          reconfigure.generative.cohere({ temperature: null as any })
+        )['generative-cohere'],
+      want: { ...(moduleConfig['generative-cohere'] as any), temperatureProperty: null },
+    },
+    {
+      name: 'reranker',
+      merge: () =>
+        MergeWithExisting.reranker(
+          { 'reranker-cohere': { model: 'rerank-v3.5' } },
+          reconfigure.reranker.cohere({ model: undefined })
+        )['reranker-cohere'],
+      want: { model: 'rerank-v3.5' },
+    },
+  ])('should keep the stored $name values an update leaves undefined', ({ merge, want }) => {
+    expect(merge()).toStrictEqual(want);
+  });
 });
 
 describe('makeVectorsConfig', () => {
@@ -594,6 +801,43 @@ describe('makeVectorsConfig', () => {
       multivector: { enabled: true, muvera: { enabled: true } },
       rq: { enabled: true, bits: 1 },
     });
+  });
+
+  it.each([
+    {
+      name: 'the builder on a named vector',
+      vectors: [
+        configure.vectors.selfProvided({
+          name: 'a',
+          vectorIndexConfig: configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
+        }),
+      ],
+    },
+    {
+      name: 'the builder on the default vector',
+      vectors: configure.vectors.selfProvided({
+        vectorIndexConfig: configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
+      }),
+    },
+    {
+      name: 'a plain config object',
+      vectors: {
+        vectorizer: { name: 'none' },
+        vectorIndex: { name: 'hfresh', config: { maxPostingSizeKb: 96 } },
+      },
+    },
+    {
+      name: 'maxPostingSizeKB from plain JS',
+      vectors: {
+        vectorizer: { name: 'none' },
+        vectorIndex: { name: 'hfresh', config: { maxPostingSizeKB: 96 } },
+      },
+    },
+  ])('should send the HFresh maxPostingSizeKB key from $name', ({ vectors }) => {
+    const { vectorsConfig } = makeVectorsConfig(vectors as any);
+    const indexConfig = Object.values(vectorsConfig)[0].vectorIndexConfig;
+    expect(indexConfig.maxPostingSizeKB).toEqual(96);
+    expect(indexConfig).not.toHaveProperty('maxPostingSizeKb');
   });
 });
 

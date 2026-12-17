@@ -173,6 +173,6 @@ export type CollectionConfigUpdate<T> = {
   replication?: ReplicationConfigUpdate;
   reranker?: ModuleConfig<Reranker, RerankerConfig>;
   vectorizers?:
-    | VectorConfigUpdate<undefined, VectorIndexType>
+    | VectorConfigUpdate<string | undefined, VectorIndexType>
     | VectorConfigUpdate<string, VectorIndexType>[];
 };

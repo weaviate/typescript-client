@@ -1483,3 +1483,115 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
     }
   );
 });
+
+requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
+  let client: WeaviateClient;
+
+  beforeAll(async () => {
+    client = await weaviate.connectToLocal();
+  });
+
+  it('should update the RQ rescoreLimit of an hfresh index', async () => {
+    const name = `ReconfigureHFreshRescoreLimit_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.hfresh(),
+        }),
+      });
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
+            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
+          }),
+        }),
+      });
+      const config = await collection.config.get();
+      expect((config.vectorizers.default.indexConfig as VectorIndexConfigHFresh).quantizer).toEqual(
+        expect.objectContaining({ type: 'rq', rescoreLimit: 30 })
+      );
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+
+  it('should create and update the maxPostingSizeKb of an hfresh index', async () => {
+    const name = `ReconfigureHFreshMaxPostingSize_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
+        }),
+      });
+      const stored = async () =>
+        ((await collection.config.get()).vectorizers.default.indexConfig as VectorIndexConfigHFresh)
+          .maxPostingSizeKb;
+      const update = (options: { maxPostingSizeKb?: number; searchProbe?: number }) =>
+        collection.config.update({
+          vectorizers: weaviate.reconfigure.vectors.update({
+            vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh(options),
+          }),
+        });
+      expect(await stored()).toEqual(96);
+      await update({ maxPostingSizeKb: 120 });
+      expect(await stored()).toEqual(120);
+      await update({ searchProbe: 100 });
+      expect(await stored()).toEqual(120);
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+
+  it('should keep the dynamic threshold when an update sets only the hnsw index', async () => {
+    const asyncIndexing = await weaviate.connectToLocal({ port: 8078, grpcPort: 50049 }); // dynamic needs async indexing
+    const name = `ReconfigureDynamicThreshold_${Date.now()}`;
+    try {
+      const collection = await asyncIndexing.collections.create({
+        name,
+        vectorizers: weaviate.configure.vectors.none({
+          vectorIndexConfig: weaviate.configure.vectorIndex.dynamic({ threshold: 5000 }),
+        }),
+      });
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.dynamic({ hnsw: { ef: 50 } }),
+        }),
+      });
+      const indexConfig = (await collection.config.get()).vectorizers.default
+        .indexConfig as VectorIndexConfigDynamic;
+      expect(indexConfig.threshold).toEqual(5000);
+      expect(indexConfig.hnsw.ef).toEqual(50);
+    } finally {
+      await asyncIndexing.collections.delete(name).catch(() => undefined);
+      await asyncIndexing.close();
+    }
+  });
+
+  it('should update only the named vector in a single update', async () => {
+    const name = `ReconfigureSingleNamedVector_${Date.now()}`;
+    try {
+      const collection = await client.collections.create({
+        name,
+        vectorizers: ['a', 'default'].map((vector) =>
+          weaviate.configure.vectors.selfProvided({
+            name: vector,
+            vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({ ef: 99 }),
+          })
+        ),
+      });
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          name: 'a',
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({ ef: 50 }),
+        }),
+      });
+      const { vectorizers } = await collection.config.get();
+      expect((vectorizers.a.indexConfig as VectorIndexConfigHNSW).ef).toEqual(50);
+      expect((vectorizers.default.indexConfig as VectorIndexConfigHNSW).ef).toEqual(99);
+    } finally {
+      await client.collections.delete(name).catch(() => undefined);
+    }
+  });
+});
