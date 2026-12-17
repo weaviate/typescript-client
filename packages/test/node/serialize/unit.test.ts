@@ -1,6 +1,6 @@
 import filter from '@weaviate/core/filters';
 import { Filters as FiltersFactory } from '@weaviate/core/filters/classes';
-import {
+import Searcher, {
   SearchBm25Args,
   SearchFetchArgs,
   SearchHybridArgs,
@@ -41,7 +41,10 @@ import {
   GroupBy,
   MetadataRequest,
   PropertiesRequest,
+  SearchReply,
+  SearchRequest,
 } from '@weaviate/core/proto/v1/search_get';
+import { WeaviateClient } from '@weaviate/core/proto/v1/weaviate';
 import { Bm25OperatorOptions, TargetVectorInputType } from '@weaviate/core/query/types';
 import { Bm25Operator, Diversity } from '@weaviate/core/query/utils.js';
 import { Reference } from '@weaviate/core/references';
@@ -49,7 +52,8 @@ import { DataGuards, Serialize } from '@weaviate/core/serialize';
 import sort from '@weaviate/core/sort';
 import { WeaviateField } from '@weaviate/core/types';
 import multiTargetVector from '@weaviate/core/vectors/multiTargetVector';
-import { describe, expect, it } from 'vitest';
+import { Metadata } from 'nice-grpc-common';
+import { describe, expect, it, vi } from 'vitest';
 
 describe('Unit testing of Serialize', () => {
   it('should parse args for fetchObjects', () => {
@@ -519,6 +523,41 @@ describe('Unit testing of Serialize', () => {
       grouped: undefined,
     });
   });
+
+  describe.each([true, false])(
+    'grouped generation with supportsSingleGrouped=%s',
+    (supportsSingleGrouped) => {
+      it.each([
+        { nonBlobProperties: undefined, expected: ['title'] },
+        { nonBlobProperties: ['summary'], expected: ['summary'] },
+        { nonBlobProperties: [], expected: [] },
+      ])(
+        'should send $expected when nonBlobProperties is $nonBlobProperties',
+        async ({ nonBlobProperties, expected }) => {
+          const search = vi.fn((_request: SearchRequest) => Promise.resolve(SearchReply.fromPartial({})));
+          const grpc = { search } as WeaviateClient;
+          const searcher = Searcher.use(grpc, 'Article', new Metadata(), 1);
+          const generative = await Serialize.generative(
+            { supportsSingleGrouped },
+            () => Promise.resolve(''),
+            {
+              groupedTask: { prompt: 'Summarize the results', nonBlobProperties },
+              groupedProperties: ['title'],
+            }
+          );
+
+          await searcher.withFetch({ generative });
+
+          expect(search).toHaveBeenCalledTimes(1);
+          const request = search.mock.calls[0][0];
+          const properties = supportsSingleGrouped
+            ? request.generative?.grouped?.properties?.values
+            : request.generative?.groupedProperties;
+          expect(properties).toEqual(expected);
+        }
+      );
+    }
+  );
 
   it('should parse args for groupBy', () => {
     const args = Serialize.search.groupBy({
