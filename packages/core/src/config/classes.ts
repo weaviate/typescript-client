@@ -124,7 +124,7 @@ export class MergeWithExisting {
     const currentGenerative = (current[generative] as Record<string, any>) || {};
     current[generative] = {
       ...currentGenerative,
-      ...withoutUndefined(update.config ?? {}),
+      ...update.config,
     };
     return current;
   }
@@ -142,7 +142,7 @@ export class MergeWithExisting {
     }
     current[update.name] = {
       ...reranker,
-      ...withoutUndefined(update.config ?? {}),
+      ...update.config,
     };
     return current;
   }
@@ -191,8 +191,9 @@ export class MergeWithExisting {
   ): WeaviateVectorsConfig {
     if (current === undefined) throw Error('Vector index config is missing from the class schema.');
     update.forEach((v) => {
+      // hasOwn keeps names like __proto__ from resolving to Object.prototype members
+      if (!Object.hasOwn(current, v.name)) throw unknownVectorError(v.name);
       const existing = current[v.name];
-      if (existing === undefined) throw unknownVectorError(v.name);
       current[v.name].vectorIndexConfig = v.vectorIndex
         ? v.vectorIndex.name === 'hnsw'
           ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)

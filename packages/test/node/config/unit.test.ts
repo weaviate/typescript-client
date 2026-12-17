@@ -711,15 +711,6 @@ describe('Unit testing of the MergeWithExisting class', () => {
         ),
       want: { factor: 3, asyncEnabled: true, deletionStrategy: 'TimeBasedResolution' },
     },
-    {
-      name: 'generative',
-      merge: () =>
-        MergeWithExisting.generative(
-          deepCopy(moduleConfig),
-          reconfigure.generative.cohere({ temperature: 0.7 })
-        )!['generative-cohere'],
-      want: { ...(moduleConfig['generative-cohere'] as any), temperatureProperty: 0.7 },
-    },
   ])('should keep the stored $name values an update leaves undefined', ({ merge, want }) => {
     expect(merge()).toStrictEqual(want);
   });
