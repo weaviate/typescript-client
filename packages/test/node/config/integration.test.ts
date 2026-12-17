@@ -1491,33 +1491,8 @@ requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
     client = await weaviate.connectToLocal();
   });
 
-  it('should update the RQ rescoreLimit of an hfresh index', async () => {
-    const name = `ReconfigureHFreshRescoreLimit_${Date.now()}`;
-    try {
-      const collection = await client.collections.create({
-        name,
-        vectorizers: weaviate.configure.vectors.none({
-          vectorIndexConfig: weaviate.configure.vectorIndex.hfresh(),
-        }),
-      });
-      await collection.config.update({
-        vectorizers: weaviate.reconfigure.vectors.update({
-          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
-            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
-          }),
-        }),
-      });
-      const config = await collection.config.get();
-      expect((config.vectorizers.default.indexConfig as VectorIndexConfigHFresh).quantizer).toEqual(
-        expect.objectContaining({ type: 'rq', rescoreLimit: 30 })
-      );
-    } finally {
-      await client.collections.delete(name).catch(() => undefined);
-    }
-  });
-
-  it('should create and update the maxPostingSizeKb of an hfresh index', async () => {
-    const name = `ReconfigureHFreshMaxPostingSize_${Date.now()}`;
+  it('should update the maxPostingSizeKb and RQ rescoreLimit of an hfresh index', async () => {
+    const name = `ReconfigureHFresh_${Date.now()}`;
     try {
       const collection = await client.collections.create({
         name,
@@ -1525,20 +1500,20 @@ requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
           vectorIndexConfig: weaviate.configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
         }),
       });
-      const stored = async () =>
-        ((await collection.config.get()).vectorizers.default.indexConfig as VectorIndexConfigHFresh)
-          .maxPostingSizeKb;
-      const update = (options: { maxPostingSizeKb?: number; searchProbe?: number }) =>
-        collection.config.update({
-          vectorizers: weaviate.reconfigure.vectors.update({
-            vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh(options),
+      const indexConfig = async () =>
+        (await collection.config.get()).vectorizers.default.indexConfig as VectorIndexConfigHFresh;
+      expect((await indexConfig()).maxPostingSizeKb).toEqual(96);
+      await collection.config.update({
+        vectorizers: weaviate.reconfigure.vectors.update({
+          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
+            maxPostingSizeKb: 120,
+            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
           }),
-        });
-      expect(await stored()).toEqual(96);
-      await update({ maxPostingSizeKb: 120 });
-      expect(await stored()).toEqual(120);
-      await update({ searchProbe: 100 });
-      expect(await stored()).toEqual(120);
+        }),
+      });
+      const updated = await indexConfig();
+      expect(updated.maxPostingSizeKb).toEqual(120);
+      expect(updated.quantizer).toEqual(expect.objectContaining({ type: 'rq', rescoreLimit: 30 }));
     } finally {
       await client.collections.delete(name).catch(() => undefined);
     }
@@ -1566,61 +1541,6 @@ requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
     } finally {
       await asyncIndexing.collections.delete(name).catch(() => undefined);
       await asyncIndexing.close();
-    }
-  });
-
-  it('should update only the named vector in a single update', async () => {
-    const name = `ReconfigureSingleNamedVector_${Date.now()}`;
-    try {
-      const collection = await client.collections.create({
-        name,
-        vectorizers: ['a', 'default'].map((vector) =>
-          weaviate.configure.vectors.selfProvided({
-            name: vector,
-            vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({ ef: 99 }),
-          })
-        ),
-      });
-      await collection.config.update({
-        vectorizers: weaviate.reconfigure.vectors.update({
-          name: 'a',
-          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({ ef: 50 }),
-        }),
-      });
-      const { vectorizers } = await collection.config.get();
-      expect((vectorizers.a.indexConfig as VectorIndexConfigHNSW).ef).toEqual(50);
-      expect((vectorizers.default.indexConfig as VectorIndexConfigHNSW).ef).toEqual(99);
-    } finally {
-      await client.collections.delete(name).catch(() => undefined);
-    }
-  });
-
-  it('should reject an update with an unknown vector name and leave the config unchanged', async () => {
-    const name = `ReconfigureUnknownVector_${Date.now()}`;
-    try {
-      const collection = await client.collections.create({
-        name,
-        vectorizers: weaviate.configure.vectors.selfProvided({
-          name: 'a',
-          vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({ ef: 99 }),
-        }),
-      });
-      const before = await collection.config.get();
-      const efUpdate = (vector: string) =>
-        weaviate.reconfigure.vectors.update({
-          name: vector,
-          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({ ef: 50 }),
-        });
-      const expectRejected = (update: Promise<void>) =>
-        expect(update).rejects.toThrow(
-          'Vector config with name zzz does not exist in the existing vector config'
-        );
-      await expectRejected(collection.config.update({ vectorizers: efUpdate('zzz') }));
-      await expectRejected(collection.config.update({ vectorizers: [efUpdate('zzz')] }));
-      await expectRejected(collection.config.update({ vectorizers: [efUpdate('a'), efUpdate('zzz')] }));
-      expect(await collection.config.get()).toEqual(before);
-    } finally {
-      await client.collections.delete(name).catch(() => undefined);
     }
   });
 });

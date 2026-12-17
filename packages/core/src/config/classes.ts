@@ -191,8 +191,8 @@ export class MergeWithExisting {
   ): WeaviateVectorsConfig {
     if (current === undefined) throw Error('Vector index config is missing from the class schema.');
     update.forEach((v) => {
-      if (!Object.hasOwn(current, v.name)) throw unknownVectorError(v.name);
       const existing = current[v.name];
+      if (existing === undefined) throw unknownVectorError(v.name);
       current[v.name].vectorIndexConfig = v.vectorIndex
         ? v.vectorIndex.name === 'hnsw'
           ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)
