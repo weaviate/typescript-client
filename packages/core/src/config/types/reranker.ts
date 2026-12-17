@@ -35,12 +35,24 @@ export type RerankerContextualAIConfig = {
   topN?: number;
 };
 
+export type RerankerOpenAIConfig = {
+  baseURL?: string;
+  model?: string;
+};
+
+export type RerankerTypeSafeAIConfig = {
+  baseURL?: string;
+  model?: string;
+};
+
 export type RerankerConfig =
   | RerankerCohereConfig
   | RerankerContextualAIConfig
   | RerankerJinaAIConfig
   | RerankerNvidiaConfig
+  | RerankerOpenAIConfig
   | RerankerTransformersConfig
+  | RerankerTypeSafeAIConfig
   | RerankerVoyageAIConfig
   | Record<string, any>
   | undefined;
@@ -50,7 +62,9 @@ export type Reranker =
   | 'reranker-contextualai'
   | 'reranker-jinaai'
   | 'reranker-nvidia'
+  | 'reranker-openai'
   | 'reranker-transformers'
+  | 'reranker-typesafeai'
   | 'reranker-voyageai'
   | 'none'
   | string;
@@ -61,6 +75,10 @@ export type RerankerConfigType<R> = R extends 'reranker-cohere'
   ? RerankerJinaAIConfig
   : R extends 'reranker-nvidia'
   ? RerankerNvidiaConfig
+  : R extends 'reranker-openai'
+  ? RerankerOpenAIConfig
+  : R extends 'reranker-typesafeai'
+  ? RerankerTypeSafeAIConfig
   : R extends 'reranker-contextualai'
   ? RerankerContextualAIConfig
   : R extends 'reranker-transformers'
