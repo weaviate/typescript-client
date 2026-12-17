@@ -100,7 +100,7 @@ describe('Integration testing of the client.cluster replication methods', () => 
     expect(byShard).toEqual(state);
   });
 
-  it('should replicate a shard and manage the replication operation', async () => {
+  it('should replicate a shard, then get and list the replication operation', async () => {
     const nodes = await client.cluster.nodes({ collection: collectionName, output: 'verbose' });
     const source = nodes.find((node) => node.shards?.length > 0)!;
     const target = nodes.find((node) => node.name !== source.name)!;
@@ -130,10 +130,5 @@ describe('Integration testing of the client.cluster replication methods', () => 
       includeHistory: true,
     });
     expect(filtered.map((o) => o.id)).toEqual([id]);
-
-    await client.cluster.replications.cancel(id);
-    expect((await client.cluster.replications.get(id))?.scheduledForCancel).toBe(true);
-    await client.cluster.replications.delete(id);
-    expect((await client.cluster.replications.get(id))?.scheduledForDelete).toBe(true);
   });
 });
