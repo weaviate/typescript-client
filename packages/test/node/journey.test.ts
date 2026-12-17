@@ -16,7 +16,7 @@ describe.skipIf(!WCD_KEY)('Journey testing of the client using a WCD cluster', (
     dateOfBirth: Date;
   };
 
-  afterAll(() => client.collections.delete(collectionName));
+  afterAll(() => client?.collections.delete(collectionName));
 
   beforeAll(async () => {
     client = await weaviate.connectToWeaviateCloud(WCD_URL, {
