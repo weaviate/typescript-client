@@ -658,6 +658,7 @@ class Search {
         mmr: Selection_MMR.fromPartial({
           balance: diversity.balance,
           limit: diversity.limit,
+          minDistance: diversity.minDistance,
         }),
       };
     }
@@ -1088,6 +1089,7 @@ export class Serialize {
       mmr: {
         balance: diversity.balance,
         limit: diversity.limit,
+        minDistance: diversity.minDistance,
       },
     };
   }

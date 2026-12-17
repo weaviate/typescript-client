@@ -96,6 +96,7 @@ export interface Selection {
 export interface Selection_MMR {
   limit?: number | undefined;
   balance?: number | undefined;
+  minDistance?: number | undefined;
 }
 
 export interface SearchOperatorOptions {
@@ -736,7 +737,7 @@ export const Selection = {
 };
 
 function createBaseSelection_MMR(): Selection_MMR {
-  return { limit: undefined, balance: undefined };
+  return { limit: undefined, balance: undefined, minDistance: undefined };
 }
 
 export const Selection_MMR = {
@@ -746,6 +747,9 @@ export const Selection_MMR = {
     }
     if (message.balance !== undefined) {
       writer.uint32(21).float(message.balance);
+    }
+    if (message.minDistance !== undefined) {
+      writer.uint32(29).float(message.minDistance);
     }
     return writer;
   },
@@ -771,6 +775,13 @@ export const Selection_MMR = {
 
           message.balance = reader.float();
           continue;
+        case 3:
+          if (tag !== 29) {
+            break;
+          }
+
+          message.minDistance = reader.float();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -784,6 +795,7 @@ export const Selection_MMR = {
     return {
       limit: isSet(object.limit) ? globalThis.Number(object.limit) : undefined,
       balance: isSet(object.balance) ? globalThis.Number(object.balance) : undefined,
+      minDistance: isSet(object.minDistance) ? globalThis.Number(object.minDistance) : undefined,
     };
   },
 
@@ -795,6 +807,9 @@ export const Selection_MMR = {
     if (message.balance !== undefined) {
       obj.balance = message.balance;
     }
+    if (message.minDistance !== undefined) {
+      obj.minDistance = message.minDistance;
+    }
     return obj;
   },
 
@@ -805,6 +820,7 @@ export const Selection_MMR = {
     const message = createBaseSelection_MMR();
     message.limit = object.limit ?? undefined;
     message.balance = object.balance ?? undefined;
+    message.minDistance = object.minDistance ?? undefined;
     return message;
   },
 };
