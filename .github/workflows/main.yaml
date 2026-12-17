@@ -137,6 +137,7 @@ jobs:
     - name: "Run tests without authentication tests"
       env:
         WEAVIATE_LICENSE_KEY: ${{ secrets.WEAVIATE_LICENSE_KEY }}
+        WCS_JOURNEY_KEY: ${{ secrets.WCS_JOURNEY_KEY }}
       run: WEAVIATE_VERSION=${{ matrix.versions.weaviate }} npm run test
     - name: "Stop Weaviate"
       run: ci/stop_dependencies.sh ${{ matrix.versions.weaviate }}
@@ -176,6 +177,7 @@ jobs:
         OKTA_DUMMY_CI_PW: ${{ secrets.OKTA_DUMMY_CI_PW }}
         AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         OKTA_CLIENT_SECRET: ${{ secrets.OKTA_CLIENT_SECRET }}
+        WCS_JOURNEY_KEY: ${{ secrets.WCS_JOURNEY_KEY }}
       run: WEAVIATE_VERSION=${{ matrix.versions.weaviate }} npm run test
     - name: "Stop Weaviate"
       run: ci/stop_dependencies.sh ${{ matrix.versions.weaviate }}

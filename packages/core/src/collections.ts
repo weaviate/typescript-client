@@ -222,6 +222,17 @@ export interface Collections {
   ): Collection<TProperties, TName, TVectors>;
   listAll(): Promise<CollectionConfig[]>;
   use<
+    TProperties extends Properties | undefined = undefined,
+    TName extends string = string,
+    TVectors extends Vectors | undefined = undefined
+  >(
+    name: TName
+  ): Collection<TProperties, TName, TVectors>;
+  /** @deprecated order of generics mistakenly defined and should not be used.
+   *
+   * Supply them in the intended properties-first order instead: TProperties, TName, and TVectors.
+   */
+  use<
     TName extends string = string,
     TProperties extends Properties | undefined = undefined,
     TVectors extends Vectors | undefined = undefined

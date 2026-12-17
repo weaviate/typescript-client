@@ -2,7 +2,10 @@ import { GeoCoordinate } from '@weaviate/core/proto/v1/properties';
 import weaviate, { CollectionConfig, VectorIndexConfigHNSW, WeaviateClient } from '@weaviate/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-describe('Journey testing of the client using a WCD cluster', () => {
+const WCD_URL = 'https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud';
+const WCD_KEY = process.env.WCS_JOURNEY_KEY;
+
+describe.skipIf(!WCD_KEY)('Journey testing of the client using a WCD cluster', () => {
   let client: WeaviateClient;
   const collectionName = `MyTSTestingCollection_${Date.now()}`;
 
@@ -16,12 +19,9 @@ describe('Journey testing of the client using a WCD cluster', () => {
   afterAll(() => client.collections.delete(collectionName));
 
   beforeAll(async () => {
-    client = await weaviate.connectToWeaviateCloud(
-      'https://piblpmmdsiknacjnm1ltla.c1.europe-west3.gcp.weaviate.cloud',
-      {
-        authCredentials: 'NOg5AliYnrN6z7dZDuGv7SLVKhTabAaSTKS7',
-      }
-    );
+    client = await weaviate.connectToWeaviateCloud(WCD_URL, {
+      authCredentials: WCD_KEY as string,
+    });
   });
 
   it('should create the correct config for a collection with vectorizer, generative, and reranker modules', () => {
