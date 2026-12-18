@@ -1,3 +1,4 @@
+import Connection from '@weaviate/core/connection';
 import { AuthAccessTokenCredentials, OidcAuthenticator } from '@weaviate/core/connection/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -39,6 +40,100 @@ describe('OidcAuthenticator with a rotating refresh token', () => {
       http,
       new AuthAccessTokenCredentials({ accessToken: 'at1', expiresIn: 1, refreshToken: 'rt1' })
     );
+
+  const makeConnection = (http: any, silentRefresh = true) => {
+    const conn = new Connection({
+      scheme: 'http',
+      host: 'localhost',
+      authClientSecret: new AuthAccessTokenCredentials({
+        accessToken: 'at1',
+        expiresIn: 1,
+        refreshToken: 'rt1',
+        silentRefresh,
+      }),
+    });
+    vi.spyOn(conn.http, 'getRaw').mockResolvedValue({
+      status: 200,
+      json: () => Promise.resolve(localConfig),
+    });
+    vi.spyOn(conn.http, 'externalGet').mockImplementation(http.externalGet);
+    vi.spyOn(conn.http, 'externalPost').mockImplementation(http.externalPost);
+    return conn;
+  };
+
+  it('shares a refresh across concurrent logins with a single-use refresh token', async () => {
+    const { http, seen } = rotatingProvider('rt1');
+    const conn = makeConnection(http, false);
+
+    const results = await Promise.allSettled([conn.login(), conn.login(), conn.login()]);
+
+    expect(results).toEqual([
+      { status: 'fulfilled', value: 'at2' },
+      { status: 'fulfilled', value: 'at2' },
+      { status: 'fulfilled', value: 'at2' },
+    ]);
+    expect(seen).toEqual(['rt1']);
+  });
+
+  it('shares an in-flight silent refresh with logins and later timer ticks', async () => {
+    const { http, seen } = rotatingProvider('rt1');
+    const conn = makeConnection(http);
+    await conn.login();
+
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const respond = http.externalPost.getMockImplementation()!;
+    http.externalPost.mockImplementationOnce((url: string, params: URLSearchParams) =>
+      respond(url, params).then(async (response: unknown) => {
+        await pending;
+        return response;
+      })
+    );
+
+    try {
+      await vi.advanceTimersByTimeAsync(30_000);
+      const result = Promise.allSettled([conn.login()]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      finish();
+
+      expect(await result).toEqual([{ status: 'fulfilled', value: 'at3' }]);
+      expect(seen).toEqual(['rt1', 'rt2']);
+    } finally {
+      finish();
+      conn.oidcAuth?.stopTokenRefresh();
+    }
+  });
+
+  it('uses the latest foreground refresh token on the next silent refresh', async () => {
+    const { http, seen } = rotatingProvider('rt1');
+    const conn = makeConnection(http);
+    try {
+      await conn.login();
+      await vi.advanceTimersByTimeAsync(29_000);
+      await conn.login();
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(seen).toEqual(['rt1', 'rt2', 'rt3']);
+      expect(conn.oidcAuth?.getAccessToken()).toBe('at4');
+    } finally {
+      conn.oidcAuth?.stopTokenRefresh();
+    }
+  });
+
+  it('allows a new login after a shared refresh fails', async () => {
+    const { http, seen } = rotatingProvider('rt1');
+    const conn = makeConnection(http, false);
+    http.externalPost.mockRejectedValueOnce(new Error('idp down'));
+
+    const results = await Promise.allSettled([conn.login(), conn.login(), conn.login()]);
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(http.externalPost).toHaveBeenCalledTimes(1);
+
+    expect(await conn.login()).toBe('at2');
+    expect(seen).toEqual(['rt1']);
+  });
 
   it('sends the latest refresh token on each silent refresh', async () => {
     const { http, seen } = rotatingProvider('rt1');

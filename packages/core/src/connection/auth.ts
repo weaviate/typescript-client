@@ -48,6 +48,8 @@ export class OidcAuthenticator {
   private refreshToken?: string;
   private expiresAt: number;
   private refreshRunning: boolean;
+  private pendingRefresh?: Promise<void>;
+  private refreshAuthenticator!: { refresh: () => any };
   private refreshInterval!: NodeJS.Timeout;
 
   constructor(http: HttpClient, creds: any) {
@@ -67,31 +69,41 @@ export class OidcAuthenticator {
     }
   }
 
-  refresh = async (localConfig: any) => {
-    const config = await this.getOpenidConfig(localConfig);
-
-    let authenticator: OidcAuthFlow;
-    switch (this.creds.constructor) {
-      case AuthUserPasswordCredentials:
-        authenticator = new UserPasswordAuthenticator(this.http, this.creds, config);
-        break;
-      case AuthAccessTokenCredentials:
-        authenticator = new AccessTokenAuthenticator(this.http, this.creds, config, this.refreshToken);
-        break;
-      case AuthClientCredentials:
-        authenticator = new ClientCredentialsAuthenticator(this.http, this.creds, config);
-        break;
-      default:
-        throw new Error('unsupported credential type');
+  private refreshOnce = (refresh: () => Promise<void>) => {
+    if (!this.pendingRefresh) {
+      this.pendingRefresh = refresh().finally(() => {
+        this.pendingRefresh = undefined;
+      });
     }
-
-    return authenticator.refresh().then((resp) => {
-      this.accessToken = resp.accessToken;
-      this.expiresAt = resp.expiresAt;
-      this.refreshToken = resp.refreshToken ?? this.refreshToken;
-      this.startTokenRefresh(authenticator);
-    });
+    return this.pendingRefresh;
   };
+
+  refresh = (localConfig: any) =>
+    this.refreshOnce(async () => {
+      const config = await this.getOpenidConfig(localConfig);
+
+      let authenticator: OidcAuthFlow;
+      switch (this.creds.constructor) {
+        case AuthUserPasswordCredentials:
+          authenticator = new UserPasswordAuthenticator(this.http, this.creds, config);
+          break;
+        case AuthAccessTokenCredentials:
+          authenticator = new AccessTokenAuthenticator(this.http, this.creds, config, this.refreshToken);
+          break;
+        case AuthClientCredentials:
+          authenticator = new ClientCredentialsAuthenticator(this.http, this.creds, config);
+          break;
+        default:
+          throw new Error('unsupported credential type');
+      }
+
+      return authenticator.refresh().then((resp) => {
+        this.accessToken = resp.accessToken;
+        this.expiresAt = resp.expiresAt;
+        this.refreshToken = resp.refreshToken ?? this.refreshToken;
+        this.startTokenRefresh(authenticator);
+      });
+    });
 
   getOpenidConfig = (localConfig: any) => {
     return this.http.externalGet(localConfig.href).then((openidProviderConfig: any) => {
@@ -105,16 +117,19 @@ export class OidcAuthenticator {
   };
 
   startTokenRefresh = (authenticator: { refresh: () => any }) => {
+    this.refreshAuthenticator = authenticator;
     if (this.creds.silentRefresh && !this.refreshRunning && this.refreshTokenProvided()) {
       this.refreshInterval = setInterval(async () => {
         // check every 30s if the token will expire in <= 1m,
         // if so, refresh
         if (this.expiresAt - Date.now() <= 60_000) {
           try {
-            const resp = await authenticator.refresh();
-            this.accessToken = resp.accessToken;
-            this.expiresAt = resp.expiresAt;
-            this.refreshToken = resp.refreshToken ?? this.refreshToken;
+            await this.refreshOnce(async () => {
+              const resp = await this.refreshAuthenticator.refresh();
+              this.accessToken = resp.accessToken;
+              this.expiresAt = resp.expiresAt;
+              this.refreshToken = resp.refreshToken ?? this.refreshToken;
+            });
           } catch (err) {
             // This runs detached from any caller, so a rejection here would be unhandled and, on Node >= 15,
             // terminate the process. Keep the current token and retry on the next tick; if it has expired by
