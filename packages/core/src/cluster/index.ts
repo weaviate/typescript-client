@@ -90,7 +90,10 @@ const cluster = (connection: IConnection) => {
       }
       return connection
         .get<{ shardingState: ShardingState }>(`/replication/sharding-state?${params.toString()}`)
-        .then((res) => res.shardingState);
+        .then(({ shardingState }) =>
+          // Keeps the old `result.shardingState` wrapper shape working. Deprecated.
+          Object.defineProperty(shardingState, 'shardingState', { value: shardingState })
+        );
     },
     replicate: (args: ReplicateArgs): Promise<string> =>
       connection

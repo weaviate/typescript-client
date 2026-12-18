@@ -63,7 +63,13 @@ describe('Unit testing of the client.cluster methods', () => {
         return Promise.resolve({ shardingState: mockResult });
       },
     };
-    return clusterMaker(mockConnection).queryShardingState('Collection').then(assert(mockResult));
+    return clusterMaker(mockConnection)
+      .queryShardingState('Collection')
+      .then((res) => {
+        expect(res).toStrictEqual({ ...mockResult });
+        expect((res as any).shardingState).toBe(res);
+        expect(Object.keys(res)).toEqual(['collection', 'shards']);
+      });
   });
 
   it('should replicate a shard correctly', () => {
