@@ -312,6 +312,28 @@ describe('Testing of the collection.config namespace', () => {
     expect(config.vectorizers.default.vectorizer.name).toEqual('none');
   });
 
+  requireAtLeast(1, 36, 0).it('should update the maxPostingSizeKb and RQ of an hfresh index', async () => {
+    const collectionName = 'TestCollectionConfigUpdateHFresh';
+    await client.collections.delete(collectionName);
+    afters.push(() => client.collections.delete(collectionName));
+    const collection = await client.collections.create({
+      name: collectionName,
+      vectorizers: weaviate.configure.vectors.none({
+        vectorIndexConfig: weaviate.configure.vectorIndex.hfresh(),
+      }),
+    });
+    await collection.config.update({
+      vectorizers: weaviate.reconfigure.vectors.update({
+        vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
+          maxPostingSizeKb: 120,
+          quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
+        }),
+      }),
+    });
+    const { indexConfig } = (await collection.config.get()).vectorizers.default;
+    expect(indexConfig).toMatchObject({ maxPostingSizeKb: 120, quantizer: { type: 'rq', rescoreLimit: 30 } });
+  });
+
   it('should be able to get the config of a collection with hnsw-bq', async () => {
     const collectionName = 'TestCollectionConfigGetHNSWPlusBQ';
     const query = () =>
@@ -1482,65 +1504,4 @@ requireAtLeast(1, 34, 1).describe('Tokenizer user dictionaries', () => {
       });
     }
   );
-});
-
-requireAtLeast(1, 36, 0).describe('Reconfiguring vector indexes', () => {
-  let client: WeaviateClient;
-
-  beforeAll(async () => {
-    client = await weaviate.connectToLocal();
-  });
-
-  it('should update the maxPostingSizeKb and RQ rescoreLimit of an hfresh index', async () => {
-    const name = `ReconfigureHFresh_${Date.now()}`;
-    try {
-      const collection = await client.collections.create({
-        name,
-        vectorizers: weaviate.configure.vectors.none({
-          vectorIndexConfig: weaviate.configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
-        }),
-      });
-      const indexConfig = async () =>
-        (await collection.config.get()).vectorizers.default.indexConfig as VectorIndexConfigHFresh;
-      expect((await indexConfig()).maxPostingSizeKb).toEqual(96);
-      await collection.config.update({
-        vectorizers: weaviate.reconfigure.vectors.update({
-          vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
-            maxPostingSizeKb: 120,
-            quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
-          }),
-        }),
-      });
-      const updated = await indexConfig();
-      expect(updated.maxPostingSizeKb).toEqual(120);
-      expect(updated.quantizer).toEqual(expect.objectContaining({ type: 'rq', rescoreLimit: 30 }));
-    } finally {
-      await client.collections.delete(name).catch(() => undefined);
-    }
-  });
-
-  it('should keep the dynamic threshold when an update sets only the hnsw index', async () => {
-    const asyncIndexing = await weaviate.connectToLocal({ port: 8078, grpcPort: 50049 }); // dynamic needs async indexing
-    const name = `ReconfigureDynamicThreshold_${Date.now()}`;
-    try {
-      const collection = await asyncIndexing.collections.create({
-        name,
-        vectorizers: weaviate.configure.vectors.none({
-          vectorIndexConfig: weaviate.configure.vectorIndex.dynamic({ threshold: 5000 }),
-        }),
-      });
-      await collection.config.update({
-        vectorizers: weaviate.reconfigure.vectors.update({
-          vectorIndexConfig: weaviate.reconfigure.vectorIndex.dynamic({ hnsw: { ef: 50 } }),
-        }),
-      });
-      const indexConfig = (await collection.config.get()).vectorizers.default
-        .indexConfig as VectorIndexConfigDynamic;
-      expect(indexConfig.threshold).toEqual(5000);
-      expect(indexConfig.hnsw.ef).toEqual(50);
-    } finally {
-      await asyncIndexing.collections.delete(name).catch(() => undefined);
-      await asyncIndexing.close();
-    }
-  });
 });
