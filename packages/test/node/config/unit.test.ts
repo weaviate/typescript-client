@@ -549,6 +549,82 @@ describe('Unit testing of the MergeWithExisting class', () => {
       } as RerankerCohereConfig,
     });
   });
+
+  const hfreshIndex = { searchProbe: 80, rq: { enabled: true, bits: 1, rescoreLimit: 350 } };
+  const hnsw = { ef: 99 };
+
+  it.each([
+    {
+      name: 'hfresh',
+      merge: () =>
+        MergeWithExisting.hfresh(hfreshIndex, {
+          maxPostingSizeKb: 96,
+          searchProbe: undefined,
+          quantizer: { type: 'rq', bits: undefined, rescoreLimit: 30 },
+        }),
+      want: { maxPostingSizeKB: 96, searchProbe: 80, rq: { enabled: true, bits: 1, rescoreLimit: 30 } },
+    },
+    {
+      name: 'dynamic',
+      merge: () =>
+        MergeWithExisting.dynamic(
+          { threshold: 5000, hnsw: { ef: 99, flatSearchCutoff: 1000 } },
+          reconfigure.vectorIndex.dynamic({ hnsw: { ef: 50, flatSearchCutoff: undefined } }).config
+        ),
+      want: { threshold: 5000, hnsw: { ef: 50, flatSearchCutoff: 1000 }, type: 'dynamic' },
+    },
+    {
+      name: 'multiTenancy',
+      merge: () =>
+        MergeWithExisting.multiTenancy(
+          { ...multiTenancyConfig, autoTenantActivation: true },
+          reconfigure.multiTenancy({ autoTenantCreation: true })
+        ),
+      want: { enabled: true, autoTenantActivation: true, autoTenantCreation: true },
+    },
+    {
+      name: 'replication',
+      merge: () =>
+        MergeWithExisting.replication(
+          { factor: 3, asyncEnabled: false, deletionStrategy: 'TimeBasedResolution' },
+          reconfigure.replication({ asyncEnabled: true })
+        ),
+      want: { factor: 3, asyncEnabled: true, deletionStrategy: 'TimeBasedResolution' },
+    },
+  ])('should keep the stored $name values an update leaves undefined', ({ merge, want }) => {
+    expect(merge()).toStrictEqual(want);
+  });
+
+  it('should reject a quantizer other than RQ on an hfresh index', () => {
+    expect(() =>
+      MergeWithExisting.hfresh(hfreshIndex, { quantizer: reconfigure.vectorIndex.quantizer.pq() })
+    ).toThrow('Cannot update the quantizer type of an enabled vector index.');
+  });
+
+  const efUpdate = <N extends string | undefined = undefined>(name?: N) =>
+    reconfigure.vectors.update({
+      name: name as N,
+      vectorIndexConfig: reconfigure.vectorIndex.hnsw({ ef: 50 }),
+    });
+
+  it('should merge a named update into only that vector', () => {
+    const vectorConfig = { a: { vectorIndexConfig: hnsw }, default: { vectorIndexConfig: hnsw } };
+    const merged = MergeWithExisting.schema({ class: 'X', vectorConfig }, { vectorizers: efUpdate('a') });
+    expect(merged.vectorConfig).toStrictEqual({ ...vectorConfig, a: { vectorIndexConfig: { ef: 50 } } });
+  });
+
+  it.each([
+    {
+      name: 'a valid and an unknown name in an array',
+      vectorConfig: { a: {} },
+      update: [efUpdate('a'), efUpdate('zzz')],
+    },
+    { name: 'a named update on a legacy collection', vectorConfig: undefined, update: efUpdate('zzz') },
+  ])('should reject $name', ({ vectorConfig, update }) => {
+    expect(() =>
+      MergeWithExisting.schema({ class: 'X', vectorConfig, vectorIndexConfig: hnsw }, { vectorizers: update })
+    ).toThrow('Vector config with name zzz does not exist in the existing vector config');
+  });
 });
 
 describe('makeVectorsConfig', () => {
@@ -594,6 +670,15 @@ describe('makeVectorsConfig', () => {
       multivector: { enabled: true, muvera: { enabled: true } },
       rq: { enabled: true, bits: 1 },
     });
+  });
+
+  it('should send the HFresh maxPostingSizeKB key from the builder', () => {
+    const { vectorsConfig } = makeVectorsConfig(
+      configure.vectors.selfProvided({
+        vectorIndexConfig: configure.vectorIndex.hfresh({ maxPostingSizeKb: 96 }),
+      })
+    );
+    expect(vectorsConfig.default.vectorIndexConfig).toEqual({ maxPostingSizeKB: 96, type: 'hfresh' });
   });
 });
 

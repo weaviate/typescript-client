@@ -4,6 +4,7 @@ import {
   InvertedIndexConfigUpdate,
   MultiTenancyConfigUpdate,
   ObjectTTLConfigUpdate,
+  QuantizerConfigUpdate,
   ReplicationConfigUpdate,
   VectorConfigUpdate,
   VectorIndexConfigDynamicUpdate,
@@ -37,6 +38,11 @@ import {
 // Skip undefined keys: the server clears fields missing from an update.
 const withoutUndefined = <T extends object>(obj: T): Partial<T> =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+const unknownVectorError = (name: string) =>
+  new WeaviateInvalidInputError(
+    `Vector config with name ${name} does not exist in the existing vector config`
+  );
 
 export class MergeWithExisting {
   static schema(current: WeaviateClass, update?: CollectionConfigUpdate<any>): WeaviateClass {
@@ -72,10 +78,12 @@ export class MergeWithExisting {
       } else if (current.vectorConfig !== undefined) {
         const updateVectorizers = {
           ...update.vectorizers,
-          name: 'default',
+          name: update.vectorizers.name ?? 'default',
         };
         current.vectorConfig = MergeWithExisting.vectors(current.vectorConfig, [updateVectorizers]);
       } else {
+        const name = update.vectorizers.name;
+        if (name !== undefined && name !== 'default') throw unknownVectorError(name);
         current.vectorIndexConfig = update.vectorizers?.vectorIndex
           ? update.vectorizers.vectorIndex.name === 'hnsw'
             ? MergeWithExisting.hnsw(current.vectorIndexConfig, update.vectorizers.vectorIndex.config)
@@ -166,7 +174,7 @@ export class MergeWithExisting {
     update: MultiTenancyConfigUpdate
   ): MultiTenancyConfigUpdate {
     if (current === undefined) throw Error('Multi-tenancy config is missing from the class schema.');
-    return { ...current, ...update };
+    return { ...current, ...withoutUndefined(update) };
   }
 
   static replication(
@@ -174,7 +182,7 @@ export class MergeWithExisting {
     update: ReplicationConfigUpdate
   ): WeaviateReplicationConfig {
     if (current === undefined) throw Error('Replication config is missing from the class schema.');
-    return { ...current, ...update };
+    return { ...current, ...withoutUndefined(update) };
   }
 
   static vectors(
@@ -183,18 +191,18 @@ export class MergeWithExisting {
   ): WeaviateVectorsConfig {
     if (current === undefined) throw Error('Vector index config is missing from the class schema.');
     update.forEach((v) => {
+      // hasOwn keeps names like __proto__ from resolving to Object.prototype members
+      if (!Object.hasOwn(current, v.name)) throw unknownVectorError(v.name);
       const existing = current[v.name];
-      if (existing !== undefined) {
-        current[v.name].vectorIndexConfig = v.vectorIndex
-          ? v.vectorIndex.name === 'hnsw'
-            ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)
-            : v.vectorIndex.name === 'hfresh'
-            ? MergeWithExisting.hfresh(existing.vectorIndexConfig, v.vectorIndex.config)
-            : v.vectorIndex.name === 'dynamic'
-            ? MergeWithExisting.dynamic(existing.vectorIndexConfig, v.vectorIndex.config)
-            : MergeWithExisting.flat(existing.vectorIndexConfig, v.vectorIndex.config)
-          : existing.vectorIndexConfig;
-      }
+      current[v.name].vectorIndexConfig = v.vectorIndex
+        ? v.vectorIndex.name === 'hnsw'
+          ? MergeWithExisting.hnsw(existing.vectorIndexConfig, v.vectorIndex.config)
+          : v.vectorIndex.name === 'hfresh'
+          ? MergeWithExisting.hfresh(existing.vectorIndexConfig, v.vectorIndex.config)
+          : v.vectorIndex.name === 'dynamic'
+          ? MergeWithExisting.dynamic(existing.vectorIndexConfig, v.vectorIndex.config)
+          : MergeWithExisting.flat(existing.vectorIndexConfig, v.vectorIndex.config)
+        : existing.vectorIndexConfig;
     });
     return current;
   }
@@ -209,14 +217,14 @@ export class MergeWithExisting {
     )
       throw Error(`Cannot update the quantizer type of an enabled vector index.`);
     const { quantizer, ...rest } = update;
-    const merged: WeaviateVectorIndexConfig = { ...current, ...rest };
+    const merged: WeaviateVectorIndexConfig = { ...current, ...withoutUndefined(rest) };
     if (QuantizerGuards.isBQUpdate(quantizer)) {
       const { type, ...quant } = quantizer;
-      merged.bq = { ...current!.bq!, ...quant, enabled: true };
+      merged.bq = { ...current!.bq!, ...withoutUndefined(quant), enabled: true };
     }
     if (QuantizerGuards.isRQUpdate(quantizer)) {
       const { type, ...quant } = quantizer;
-      merged.rq = { ...current!.rq!, ...quant, enabled: true };
+      merged.rq = { ...current!.rq!, ...withoutUndefined(quant), enabled: true };
     }
     return merged;
   }
@@ -225,7 +233,18 @@ export class MergeWithExisting {
     current: WeaviateVectorIndexConfig,
     update: VectorIndexConfigHFreshUpdate
   ): WeaviateVectorIndexConfig {
-    return { ...current, ...update };
+    MergeWithExisting.assertQuantizerTypeUnchanged(current, update.quantizer);
+    const { quantizer, maxPostingSizeKb, ...rest } = update;
+    const merged: WeaviateVectorIndexConfig = {
+      ...current,
+      ...withoutUndefined(rest),
+      ...withoutUndefined({ maxPostingSizeKB: maxPostingSizeKb }),
+    };
+    if (QuantizerGuards.isRQUpdate(quantizer)) {
+      const { type, ...quant } = quantizer;
+      merged.rq = { ...current!.rq!, ...withoutUndefined(quant), enabled: true };
+    }
+    return merged;
   }
 
   static dynamic(
@@ -237,7 +256,7 @@ export class MergeWithExisting {
     }
     current as VectorIndexConfigDynamic;
     const { hnsw, flat, ...rest } = update;
-    const merged: WeaviateVectorIndexConfig = { ...current, ...rest };
+    const merged: WeaviateVectorIndexConfig = { ...current, ...withoutUndefined(rest) };
     if (hnsw) {
       merged.hnsw = MergeWithExisting.hnsw((current as VectorIndexConfigDynamic).hnsw, hnsw);
     }
@@ -251,34 +270,21 @@ export class MergeWithExisting {
     current: WeaviateVectorIndexConfig,
     update: VectorIndexConfigHNSWUpdate
   ): WeaviateVectorIndexConfig {
-    const hasOtherQuantizerAlready = (quantizer: string) =>
-      ['pq', 'bq', 'sq', 'rq'].some(
-        (q) => q !== quantizer && (current?.[q as keyof WeaviateVectorIndexConfig] as any)?.enabled
-      );
-    if (
-      (QuantizerGuards.isBQUpdate(update.quantizer) && hasOtherQuantizerAlready('bq')) ||
-      (QuantizerGuards.isPQUpdate(update.quantizer) && hasOtherQuantizerAlready('pq')) ||
-      (QuantizerGuards.isSQUpdate(update.quantizer) && hasOtherQuantizerAlready('sq')) ||
-      (QuantizerGuards.isRQUpdate(update.quantizer) && hasOtherQuantizerAlready('rq'))
-    ) {
-      throw new WeaviateInvalidInputError(`Cannot update the quantizer type of an enabled vector index.`);
-    }
+    MergeWithExisting.assertQuantizerTypeUnchanged(current, update.quantizer);
     const { quantizer, ...rest } = update;
-    const merged: WeaviateVectorIndexConfig = { ...current, ...rest };
+    const merged: WeaviateVectorIndexConfig = { ...current, ...withoutUndefined(rest) };
     if (QuantizerGuards.isBQUpdate(quantizer)) {
       const { type, ...quant } = quantizer;
-      merged.bq = { ...current!.bq!, ...quant, enabled: true };
+      merged.bq = { ...current!.bq!, ...withoutUndefined(quant), enabled: true };
     }
     if (QuantizerGuards.isPQUpdate(quantizer)) {
       const { type, encoder, ...quant } = quantizer;
       // Merge the encoder field by field so an update that omits it keeps the stored one.
-      const encoderUpdate = Object.fromEntries(
-        Object.entries(encoder ?? {}).filter(([, value]) => value !== undefined)
-      );
+      const encoderUpdate = withoutUndefined(encoder ?? {});
       const currentEncoder = (current?.pq as any)?.encoder;
       merged.pq = {
         ...current!.pq!,
-        ...quant,
+        ...withoutUndefined(quant),
         ...(currentEncoder || Object.keys(encoderUpdate).length > 0
           ? { encoder: { ...currentEncoder, ...encoderUpdate } }
           : {}),
@@ -287,12 +293,30 @@ export class MergeWithExisting {
     }
     if (QuantizerGuards.isSQUpdate(quantizer)) {
       const { type, ...quant } = quantizer;
-      merged.sq = { ...current!.sq!, ...quant, enabled: true };
+      merged.sq = { ...current!.sq!, ...withoutUndefined(quant), enabled: true };
     }
     if (QuantizerGuards.isRQUpdate(quantizer)) {
       const { type, ...quant } = quantizer;
-      merged.rq = { ...current!.rq!, ...quant, enabled: true };
+      merged.rq = { ...current!.rq!, ...withoutUndefined(quant), enabled: true };
     }
     return merged;
+  }
+
+  private static assertQuantizerTypeUnchanged(
+    current: WeaviateVectorIndexConfig,
+    update?: QuantizerConfigUpdate
+  ): void {
+    const hasOtherQuantizerAlready = (quantizer: string) =>
+      ['pq', 'bq', 'sq', 'rq'].some(
+        (q) => q !== quantizer && (current?.[q as keyof WeaviateVectorIndexConfig] as any)?.enabled
+      );
+    if (
+      (QuantizerGuards.isBQUpdate(update) && hasOtherQuantizerAlready('bq')) ||
+      (QuantizerGuards.isPQUpdate(update) && hasOtherQuantizerAlready('pq')) ||
+      (QuantizerGuards.isSQUpdate(update) && hasOtherQuantizerAlready('sq')) ||
+      (QuantizerGuards.isRQUpdate(update) && hasOtherQuantizerAlready('rq'))
+    ) {
+      throw new WeaviateInvalidInputError(`Cannot update the quantizer type of an enabled vector index.`);
+    }
   }
 }
