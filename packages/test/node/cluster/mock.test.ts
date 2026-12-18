@@ -43,10 +43,10 @@ describe('Unit testing of the client.cluster methods', () => {
     const mockConnection = {
       get: (path: string, expectReturnContent?: boolean | undefined) => {
         expect(path).toBe(`/replication/sharding-state?collection=Collection&shard=shard`);
-        return Promise.resolve(mockResult);
+        return Promise.resolve({ shardingState: mockResult });
       },
     };
-    clusterMaker(mockConnection).queryShardingState('Collection', opts).then(assert(mockResult));
+    return clusterMaker(mockConnection).queryShardingState('Collection', opts).then(assert(mockResult));
   });
 
   it('should query the sharding state correctly for a collection without a specific shard', () => {
@@ -60,10 +60,16 @@ describe('Unit testing of the client.cluster methods', () => {
     const mockConnection = {
       get: (path: string, expectReturnContent?: boolean | undefined) => {
         expect(path).toBe('/replication/sharding-state?collection=Collection');
-        return Promise.resolve(mockResult);
+        return Promise.resolve({ shardingState: mockResult });
       },
     };
-    clusterMaker(mockConnection).queryShardingState('Collection').then(assert(mockResult));
+    return clusterMaker(mockConnection)
+      .queryShardingState('Collection')
+      .then((res) => {
+        expect(res).toStrictEqual({ ...mockResult });
+        expect((res as any).shardingState).toBe(res);
+        expect(Object.keys(res)).toEqual(['collection', 'shards']);
+      });
   });
 
   it('should replicate a shard correctly', () => {
@@ -158,7 +164,7 @@ describe('Unit testing of the client.cluster methods', () => {
     const mockConnection = {
       get: (path: string) => {
         expect(path).toBe(
-          `/replication/replicate?collection=Collection&shard=shard&targetNode=node1&includeHistory=true`
+          `/replication/replicate/list?collection=Collection&shard=shard&targetNode=node1&includeHistory=true`
         );
         return Promise.resolve(mockResult);
       },

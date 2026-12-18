@@ -25,7 +25,7 @@ export type QuantizerRecursivePartial<T> = {
 export type RQConfigCreate = QuantizerRecursivePartial<RQConfig>;
 
 export type RQConfigUpdate = {
-  bit?: number;
+  bits?: number;
   rescoreLimit?: number;
   rescoreFactor?: number;
   type: 'rq';

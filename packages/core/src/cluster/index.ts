@@ -89,8 +89,11 @@ const cluster = (connection: IConnection) => {
         params.append('shard', opts.shard);
       }
       return connection
-        .get<ShardingState | undefined>(`/replication/sharding-state?${params.toString()}`)
-        .then((res) => res as ShardingState);
+        .get<{ shardingState: ShardingState }>(`/replication/sharding-state?${params.toString()}`)
+        .then(({ shardingState }) =>
+          // Keeps the old `result.shardingState` wrapper shape working. Deprecated.
+          Object.defineProperty(shardingState, 'shardingState', { value: shardingState })
+        );
     },
     replicate: (args: ReplicateArgs): Promise<string> =>
       connection
@@ -126,7 +129,7 @@ const cluster = (connection: IConnection) => {
         if (includeHistory) {
           params.append('includeHistory', includeHistory.toString());
         }
-        return connection.get<ReplicationOperation[]>(`/replication/replicate?${params.toString()}`);
+        return connection.get<ReplicationOperation[]>(`/replication/replicate/list?${params.toString()}`);
       },
     },
   };

@@ -458,6 +458,33 @@ describe('Testing of the collection.config namespace', () => {
     });
   });
 
+  it('should enable RQ with the given bits on an uncompressed HNSW index', async () => {
+    const collectionName = 'TestCollectionConfigEnableRQBits';
+    await client.collections.delete(collectionName);
+    afters.push(() => client.collections.delete(collectionName));
+    const collection = await client.collections.create({
+      name: collectionName,
+      vectorizers: weaviate.configure.vectors.none({
+        vectorIndexConfig: weaviate.configure.vectorIndex.hnsw({
+          quantizer: weaviate.configure.vectorIndex.quantizer.none(),
+        }),
+      }),
+    });
+
+    await collection.config.update({
+      vectorizers: weaviate.reconfigure.vectors.update({
+        vectorIndexConfig: weaviate.reconfigure.vectorIndex.hnsw({
+          quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ bits: 1, rescoreLimit: 20 }),
+        }),
+      }),
+    });
+
+    const quantizer = await collection.config
+      .get()
+      .then((config) => (config.vectorizers.default.indexConfig as VectorIndexConfigHNSW).quantizer);
+    expect(quantizer).toEqual(expect.objectContaining({ type: 'rq', bits: 1, rescoreLimit: 20 }));
+  });
+
   it('should be able to get the config of a collection with flat-bq', async () => {
     const collectionName = 'TestCollectionConfigGetFlatPlusBQ';
     afters.push(() => client.collections.delete(collectionName));

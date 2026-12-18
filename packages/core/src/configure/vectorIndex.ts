@@ -391,11 +391,12 @@ const reconfigure = {
      * NOTE: If the vector index already has a quantizer configured, you cannot change its quantizer type; only its values.
      * So if you want to change the quantizer type, you must recreate the collection.
      *
+     * @param {number} [options.bits] Number of bits to use per vector element. Only takes effect when enabling RQ, Weaviate rejects a change once RQ is enabled.
      * @param {number} [options.rescoreLimit] The new rescore limit.
      * @param {number} [options.rescoreFactor] The new rescore factor. Weaviate rescores at least the query limit multiplied by this factor.
      * @returns {RQConfigUpdate} The configuration object.
      */
-    rq: (options?: { rescoreLimit?: number; rescoreFactor?: number }): RQConfigUpdate => {
+    rq: (options?: { bits?: number; rescoreLimit?: number; rescoreFactor?: number }): RQConfigUpdate => {
       return {
         ...options,
         type: 'rq',
