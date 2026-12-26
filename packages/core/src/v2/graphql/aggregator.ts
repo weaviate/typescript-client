@@ -203,6 +203,7 @@ export default class Aggregator extends CommandBase {
       this.nearTextString ||
       this.nearObjectString ||
       this.nearVectorString ||
+      this.nearMediaString ||
       this.limit ||
       this.groupBy ||
       this.hybridString ||
@@ -227,7 +228,7 @@ export default class Aggregator extends CommandBase {
       }
 
       if (this.nearMediaString) {
-        args = [...args, `${this.nearMediaType}:${this.nearMediaString}`];
+        args = [...args, `near${this.nearMediaType}:${this.nearMediaString}`];
       }
 
       if (this.groupBy) {
