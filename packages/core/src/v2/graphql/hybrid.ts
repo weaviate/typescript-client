@@ -52,7 +52,7 @@ class GraphQLHybridSubSearch {
       if (this.nearText.certainty) {
         inner = [...inner, `certainty:${this.nearText.certainty}`];
       }
-      if (this.nearText.distance) {
+      if (this.nearText.distance !== undefined) {
         inner = [...inner, `distance:${this.nearText.distance}`];
       }
       if (this.nearText.moveTo) {
@@ -68,7 +68,7 @@ class GraphQLHybridSubSearch {
       if (this.nearVector.certainty) {
         inner = [...inner, `certainty:${this.nearVector.certainty}`];
       }
-      if (this.nearVector.distance) {
+      if (this.nearVector.distance !== undefined) {
         inner = [...inner, `distance:${this.nearVector.distance}`];
       }
       if (this.nearVector.targetVectors && this.nearVector.targetVectors.length > 0) {

@@ -47,7 +47,7 @@ export default class GraphQLNearText {
       args = [...args, `certainty:${this.certainty}`];
     }
 
-    if (this.distance) {
+    if (this.distance !== undefined) {
       args = [...args, `distance:${this.distance}`];
     }
 
