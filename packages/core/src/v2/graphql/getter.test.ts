@@ -173,7 +173,13 @@ describe('where filters', () => {
 
   // to prevent a regression on
   // https://github.com/weaviate/weaviate-javascript-client/issues/6
-  test('a query with a where filter containing a geo query', () => {
+  test.each([
+    [51.51, -0.09, 2000],
+    [0, 37, 1000],
+    [51, 0, 1000],
+    [0, 0, 1000],
+    [51, 1, 0],
+  ])('a geo query at (%s, %s) with max distance %s', (latitude, longitude, max) => {
     const mockClient: any = {
       query: vi.fn(),
     };
@@ -181,19 +187,14 @@ describe('where filters', () => {
     const expectedQuery =
       `{Get{Person` +
       `(where:{operator:WithinGeoRange,valueGeoRange:` +
-      `{geoCoordinates:{latitude:51.51,longitude:-0.09},distance:{max:2000}}` +
+      `{geoCoordinates:{latitude:${latitude},longitude:${longitude}},distance:{max:${max}}}` +
       `,path:["name"]})` +
       `{name}}}`;
     const where: WhereFilter = {
       operator: 'WithinGeoRange',
       valueGeoRange: {
-        geoCoordinates: {
-          latitude: 51.51,
-          longitude: -0.09,
-        },
-        distance: {
-          max: 2000,
-        },
+        geoCoordinates: { latitude, longitude },
+        distance: { max },
       },
       path: ['name'],
     };
