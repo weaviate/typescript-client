@@ -853,6 +853,9 @@ class Search {
   };
 }
 
+/** Default hybrid alpha, the Weaviate core default. */
+export const DEFAULT_HYBRID_ALPHA = 0.75;
+
 export class Serialize {
   static aggregate = Aggregate;
   static search = Search;
@@ -1206,7 +1209,7 @@ export class Serialize {
       await Serialize.hybridVector(args);
     return Hybrid.fromPartial({
       query: args.query,
-      alpha: args.alpha !== undefined ? args.alpha : 0.5,
+      alpha: args.alpha !== undefined ? args.alpha : DEFAULT_HYBRID_ALPHA,
       properties: this.bm25QueryProperties(args.queryProperties),
       vectorBytes: vectorBytes,
       vectorDistance: args.maxVectorDistance,

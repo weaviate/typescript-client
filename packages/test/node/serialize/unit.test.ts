@@ -185,6 +185,20 @@ describe('Unit testing of Serialize', () => {
     });
   });
 
+  it('should use the server default alpha for hybrid when alpha is not set', async () => {
+    const args = await Serialize.search.hybrid({
+      query: 'test',
+      supportsVectors: true,
+    });
+    expect(args).toEqual<SearchHybridArgs>({
+      hybridSearch: Hybrid.fromPartial({
+        query: 'test',
+        alpha: 0.75,
+      }),
+      metadata: MetadataRequest.fromPartial({ uuid: true }),
+    });
+  });
+
   it('should parse args for simple hybrid <1.29', async () => {
     const args = await Serialize.search.hybrid(
       {
