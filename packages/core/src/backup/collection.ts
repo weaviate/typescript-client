@@ -1,6 +1,5 @@
 import Connection from '../connection/index.js';
 import { DbVersionSupport } from '../utils/dbVersion.js';
-import { Backend } from '../v2/backup/index.js';
 import { backup } from './client.js';
 import {
   BackupConfigCreate,
@@ -12,16 +11,13 @@ import {
 } from './types.js';
 
 /** The arguments required to create and restore backups. */
-export type BackupCollectionArgs<C extends BackupConfigCreate | BackupConfigRestore = never> = {
-  /** The ID of the backup. */
-  backupId: string;
-  /** The backend to use for the backup. */
-  backend: Backend;
-  /** The collections to include in the backup. */
-  waitForCompletion?: boolean;
-  /** The configuration options for the backup. */
-  config?: C;
-};
+export type BackupCollectionArgs<C extends BackupConfigCreate | BackupConfigRestore = never> =
+  BackupStatusArgs & {
+    /** Whether to wait for the backup to complete. */
+    waitForCompletion?: boolean;
+    /** The configuration options for the backup. */
+    config?: C;
+  };
 
 /** The arguments required to create a backup of a collection. */
 export type BackupCollectionCreateArgs = BackupCollectionArgs<BackupConfigCreate> &

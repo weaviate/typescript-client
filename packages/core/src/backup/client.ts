@@ -22,12 +22,14 @@ import {
   BackupRestoreStatusGetter,
   BackupRestorer,
 } from '../v2/backup/index.js';
+import { backupLocationQuery } from '../v2/backup/location.js';
 import { validateBackend, validateBackupId } from '../v2/backup/validation.js';
 import {
   BackupArgs,
   BackupCancelArgs,
   BackupConfigRestore,
   BackupCreateArgs,
+  BackupLocation,
   BackupReturn,
   BackupStatusArgs,
   BackupStatusReturn,
@@ -35,6 +37,13 @@ import {
 } from './types.js';
 
 export const backup = (connection: Connection, dbVersionSupport: DbVersionSupport): Backup => {
+  const checkLocation = async (location: BackupLocation) => {
+    if (!location.bucket && !location.path) {
+      throw new WeaviateInvalidInputError('A backup location requires a bucket or path');
+    }
+    const support = await dbVersionSupport.supportsBackupLocation();
+    if (!support.supports) throw new WeaviateUnsupportedFeatureError(support.message);
+  };
   const parseStatus = (res: BackupCreateStatusResponse & BackupRestoreResponse): BackupStatusReturn => {
     if (res.id === undefined) {
       throw new WeaviateUnexpectedResponseError('Backup ID is undefined in response');
@@ -76,17 +85,21 @@ export const backup = (connection: Connection, dbVersionSupport: DbVersionSuppor
       status: res.status,
     };
   };
-  const getCreateStatus = (args: BackupStatusArgs): Promise<BackupStatusReturn> => {
+  const getCreateStatus = async (args: BackupStatusArgs): Promise<BackupStatusReturn> => {
+    if (args.location) await checkLocation(args.location);
     return new BackupCreateStatusGetter(connection)
       .withBackupId(args.backupId)
       .withBackend(args.backend)
+      .withLocation(args.location)
       .do()
       .then(parseStatus);
   };
-  const getRestoreStatus = (args: BackupStatusArgs): Promise<BackupStatusReturn> => {
+  const getRestoreStatus = async (args: BackupStatusArgs): Promise<BackupStatusReturn> => {
+    if (args.location) await checkLocation(args.location);
     return new BackupRestoreStatusGetter(connection)
       .withBackupId(args.backupId)
       .withBackend(args.backend)
+      .withLocation(args.location)
       .do()
       .then(parseStatus);
   };
@@ -98,11 +111,12 @@ export const backup = (connection: Connection, dbVersionSupport: DbVersionSuppor
         throw new WeaviateInvalidInputError(errors.join(', '));
       }
 
+      if (args.location) await checkLocation(args.location);
       const root = `/backups/${args.backend}/${args.backupId}`;
       const path = args.operation === 'restore' ? `${root}/restore` : root;
 
       try {
-        await connection.delete(path, undefined, false);
+        await connection.delete(path + backupLocationQuery(args.location), undefined, false);
       } catch (err) {
         if (err instanceof WeaviateUnexpectedStatusCodeError) {
           if (err.code === 404) {
@@ -133,12 +147,15 @@ export const backup = (connection: Connection, dbVersionSupport: DbVersionSuppor
       if (args.includeUsers !== undefined) {
         builder = builder.withIncludeUsers(args.includeUsers);
       }
-      if (args.config) {
+      if (args.location) await checkLocation(args.location);
+      if (args.config || args.location) {
         builder = builder.withConfig({
-          CompressionLevel: args.config.compressionLevel,
-          CPUPercentage: args.config.cpuPercentage,
-          dedupeReplicas: args.config.dedupeReplicas,
-          dedupeConvergenceTimeoutSeconds: args.config.dedupeConvergenceTimeoutSeconds,
+          Bucket: args.location?.bucket,
+          Path: args.location?.path,
+          CompressionLevel: args.config?.compressionLevel,
+          CPUPercentage: args.config?.cpuPercentage,
+          dedupeReplicas: args.config?.dedupeReplicas,
+          dedupeConvergenceTimeoutSeconds: args.config?.dedupeConvergenceTimeoutSeconds,
         });
       }
       let res: BackupCreateResponse;
@@ -186,9 +203,12 @@ export const backup = (connection: Connection, dbVersionSupport: DbVersionSuppor
       if (args.config?.overwriteAlias) {
         builder = builder.withOverwriteAlias(args.config?.overwriteAlias);
       }
-      if (args.config) {
+      if (args.location) await checkLocation(args.location);
+      if (args.config || args.location) {
         builder = builder.withConfig({
-          CPUPercentage: args.config.cpuPercentage,
+          Bucket: args.location?.bucket,
+          Path: args.location?.path,
+          CPUPercentage: args.config?.cpuPercentage,
         });
       }
       let res: BackupRestoreResponse;

@@ -59,12 +59,26 @@ export type BackupConfigRestore = {
   overwriteAlias?: boolean;
 };
 
-/** The arguments required to create and restore backups. */
-export type BackupArgs<C extends BackupConfigCreate | BackupConfigRestore> = {
+/** A custom filesystem path or cloud storage bucket and prefix. */
+export type BackupLocation = {
+  /** Bucket or container name for cloud storage. */
+  bucket?: string;
+  /** Filesystem directory or key prefix within the bucket. */
+  path?: string;
+};
+
+/** Identifies a backup for status checks, creation, restoration and cancellation. */
+export type BackupStatusArgs = {
   /** The ID of the backup. */
   backupId: string;
   /** The backend to use for the backup. */
   backend: Backend;
+  /** Override the default location (Weaviate 1.27.2+). Use the same bucket or path for subsequent requests. */
+  location?: BackupLocation;
+};
+
+/** The arguments required to create and restore backups. */
+export type BackupArgs<C extends BackupConfigCreate | BackupConfigRestore> = BackupStatusArgs & {
   /** The collections to include in the backup. */
   includeCollections?: string[];
   /** The collections to exclude from the backup. */
@@ -91,20 +105,8 @@ export type BackupCreateArgs = BackupArgs<BackupConfigCreate> & {
   includeUsers?: string[];
 };
 
-/** The arguments required to get the status of a backup. */
-export type BackupStatusArgs = {
-  /** The ID of the backup. */
-  backupId: string;
-  /** The backend to use for the backup. */
-  backend: Backend;
-};
-
 /** The arguments required to cancel a backup. */
-export type BackupCancelArgs = {
-  /** The ID of the backup. */
-  backupId: string;
-  /** The backend to use for the backup. */
-  backend: Backend;
+export type BackupCancelArgs = BackupStatusArgs & {
   /** The type of operation to cancel (backup creation or restoration). Defaults to 'create'. */
   operation?: 'create' | 'restore';
 };

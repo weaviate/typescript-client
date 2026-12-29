@@ -170,6 +170,13 @@ export class DbVersionSupport {
       message: this.errorMessage('Incremental backups', version.show(), '1.37.0'),
     }));
 
+  supportsBackupLocation = () =>
+    this.dbVersionProvider.getVersion().then((version) => ({
+      version,
+      supports: version.isAtLeast(1, 27, 2),
+      message: this.errorMessage('Custom backup locations', version.show(), '1.27.2'),
+    }));
+
   supportsBackupRoleAndUserSelection = () =>
     this.dbVersionProvider.getVersion().then((version) => ({
       version,

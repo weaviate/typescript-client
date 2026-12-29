@@ -6,6 +6,7 @@ export type {
   BackupConfigCreate,
   BackupConfigRestore,
   BackupCreateArgs,
+  BackupLocation,
   BackupReturn,
   BackupStatus,
   BackupStatusArgs,

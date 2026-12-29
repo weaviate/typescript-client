@@ -159,7 +159,10 @@ export default class BackupCreator extends CommandBase {
     return new Promise<BackupCreateResponse>((resolve, reject) => {
       this._create(payload)
         .then((createResponse: any) => {
-          this.statusGetter.withBackend(this.backend).withBackupId(this.backupId);
+          this.statusGetter
+            .withBackend(this.backend)
+            .withBackupId(this.backupId)
+            .withLocation({ bucket: payload.config?.Bucket, path: payload.config?.Path });
 
           const loop = () => {
             this.statusGetter

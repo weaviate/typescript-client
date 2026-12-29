@@ -112,7 +112,10 @@ export default class BackupRestorer extends CommandBase {
     return new Promise<BackupRestoreResponse>((resolve, reject) => {
       this._restore(payload)
         .then((restoreResponse: any) => {
-          this.statusGetter.withBackend(this.backend).withBackupId(this.backupId);
+          this.statusGetter
+            .withBackend(this.backend)
+            .withBackupId(this.backupId)
+            .withLocation({ bucket: payload.config?.Bucket, path: payload.config?.Path });
 
           const loop = () => {
             this.statusGetter
