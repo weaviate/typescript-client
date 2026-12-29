@@ -13,6 +13,8 @@ import {
 import {
   WeaviateAsyncReplicationConfig,
   WeaviateDropPropertyIndexName,
+  WeaviateIndexStatusResponse,
+  WeaviateIndexUpdateResponse,
   WeaviateTokenization,
 } from '../../openapi/types.js';
 import { GenerativeConfig, GenerativeSearch } from './generative.js';
@@ -21,6 +23,13 @@ import { VectorIndexType } from './vectorIndex.js';
 import { VectorConfig } from './vectorizer.js';
 
 export type InvertedIndexName = WeaviateDropPropertyIndexName;
+export type InvertedIndexTask = WeaviateIndexUpdateResponse;
+export type CollectionInvertedIndexes = WeaviateIndexStatusResponse;
+
+export type InvertedIndexUpdate = {
+  tokenization?: Tokenization;
+  algorithm?: 'blockmax';
+};
 
 export type ModuleConfig<N, C = undefined> = {
   name: N;

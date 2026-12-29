@@ -5,7 +5,7 @@ import {
   VectorizersConfigAdd,
 } from '../configure/types/index.js';
 import Connection from '../connection/index.js';
-import { WeaviateDeserializationError } from '../errors.js';
+import { WeaviateDeserializationError, WeaviateInvalidInputError } from '../errors.js';
 import { WeaviateShardStatus } from '../openapi/types.js';
 import { DbVersionSupport } from '../utils/dbVersion.js';
 import ClassUpdater from '../v2/schema/classUpdater.js';
@@ -17,7 +17,10 @@ import {
   BQConfig,
   CollectionConfig,
   CollectionConfigUpdate,
+  CollectionInvertedIndexes,
   InvertedIndexName,
+  InvertedIndexTask,
+  InvertedIndexUpdate,
   PQConfig,
   QuantizerConfig,
   RQConfig,
@@ -36,6 +39,8 @@ const config = <T>(
   tenant?: string
 ): Config<T> => {
   const getRaw = new ClassGetter(connection).withClassName(name).do;
+  const indexPath = (propertyName: string, indexName: InvertedIndexName) =>
+    `/schema/${name}/properties/${encodeURIComponent(propertyName)}/index/${indexName}`;
   return {
     addProperty: (property: PropertyConfigCreate<any>) =>
       new PropertyCreator(connection)
@@ -101,8 +106,29 @@ const config = <T>(
         .then((merged) => new ClassUpdater(connection).withClass(merged).do())
         .then(() => {});
     },
+    getInvertedIndexes: () => connection.get<CollectionInvertedIndexes>(`/schema/${name}/indexes`),
+    updateInvertedIndex: (propertyName, indexName, options = {}) =>
+      connection.put(indexPath(propertyName, indexName), options),
+    rebuildInvertedIndex: (propertyName, indexName, options) => {
+      const tenants = options?.tenants ?? (tenant === undefined ? undefined : [tenant]);
+      let path = `${indexPath(propertyName, indexName)}/rebuild`;
+      if (tenants !== undefined) {
+        if (!tenants.length || tenants.some((t) => !t.trim() || t.includes(','))) {
+          return Promise.reject(
+            new WeaviateInvalidInputError('Provide a non-empty list of tenants without commas')
+          );
+        }
+        path += `?${new URLSearchParams({ tenants: tenants.join(',') })}`;
+      }
+      return connection.postReturn<undefined, InvertedIndexTask>(path, undefined);
+    },
+    cancelInvertedIndexTask: (propertyName, indexName) =>
+      connection.postReturn<undefined, InvertedIndexTask>(
+        `${indexPath(propertyName, indexName)}/cancel`,
+        undefined
+      ),
     dropInvertedIndex: (propertyName, indexName) =>
-      connection.delete(`/schema/${name}/properties/${propertyName}/index/${indexName}`, null),
+      connection.delete(indexPath(propertyName, indexName), null),
   };
 };
 
@@ -172,6 +198,30 @@ export interface Config<T> {
    * @returns {Promise<void>} A promise that resolves when the collection has been updated.
    */
   update: (config?: CollectionConfigUpdate<T>) => Promise<void>;
+  /** Get per-property inverted indexes, including the progress and task IDs of active changes. */
+  getInvertedIndexes: () => Promise<CollectionInvertedIndexes>;
+  /**
+   * Create an inverted index or change its configuration across the collection (Weaviate 1.39+).
+   * A searchable index requires a tokenization on creation. Only searchable indexes support
+   * an algorithm change. Returns the submitted task or NO_OP if the configuration already matches.
+   */
+  updateInvertedIndex: (
+    propertyName: string,
+    indexName: InvertedIndexName,
+    options?: InvertedIndexUpdate
+  ) => Promise<InvertedIndexTask>;
+  /**
+   * Rebuild an inverted index with its current configuration (Weaviate 1.39+).
+   * Defaults to the tenant selected by withTenant(), or all tenants on an unscoped collection.
+   * Use getInvertedIndexes() to follow the returned task.
+   */
+  rebuildInvertedIndex: (
+    propertyName: string,
+    indexName: InvertedIndexName,
+    options?: { tenants?: string[] }
+  ) => Promise<InvertedIndexTask>;
+  /** Cancel a running inverted index task (Weaviate 1.39+). Returns NO_OP if there is no task. */
+  cancelInvertedIndexTask: (propertyName: string, indexName: InvertedIndexName) => Promise<InvertedIndexTask>;
   /**
    * Drop an inverted index from a property of this collection.
    *
