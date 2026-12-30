@@ -559,7 +559,7 @@ class Search {
         ? refProperties.map((property) => {
             return {
               referenceProperty: property.linkOn,
-              properties: Search.queryProperties(property.returnProperties as any),
+              properties: Search.queryProperties<any>(property.returnProperties, property.returnReferences),
               metadata: Search.metadata(property.includeVector, property.returnMetadata),
               targetCollection: property.targetCollection ? property.targetCollection : '',
             };
