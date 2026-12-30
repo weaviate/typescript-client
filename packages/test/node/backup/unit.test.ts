@@ -14,6 +14,7 @@ import express, { Response } from 'express';
 import { Server as HttpServer } from 'http';
 import { Server as GrpcServer, createServer } from 'nice-grpc';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { listen, makeGrpcApp, makeRestApp } from '../mocks.js';
 
 const BACKUP_ID = 'test-backup-123';
 const BACKEND = 'filesystem';
@@ -184,6 +185,57 @@ describe('Mock testing of backup cancellation', () => {
   afterAll(() => mock.close());
 });
 
+describe('Custom backup locations', () => {
+  const location = { bucket: 'my-bucket', path: 'a folder/one & two+three' };
+  const args = { backend: 's3', backupId: BACKUP_ID, location } as const;
+  const calls: { method: string; query: unknown; body: unknown; path: string }[] = [];
+  let client: WeaviateClient;
+  let close: () => Promise<unknown>;
+
+  beforeAll(async () => {
+    const app = makeRestApp('1.41.0');
+    app.use(express.json());
+    app.use('/v1/backups/s3', (req, res) => {
+      calls.push({ method: req.method, query: req.query, body: req.body, path: req.path });
+      res.json({
+        id: BACKUP_ID,
+        backend: 's3',
+        path: location.path,
+        status: req.method === 'POST' ? 'STARTED' : 'SUCCESS',
+      });
+    });
+    ({ close } = await listen(app, makeGrpcApp(), 8936, 'localhost:8937'));
+    client = await weaviate.connectToLocal({ port: 8936, grpcPort: 8937 });
+  });
+
+  afterAll(async () => {
+    client.close();
+    await close();
+  });
+
+  it('uses the same location for creation, restore and polling', async () => {
+    const collection = client.collections.use('Articles');
+    await collection.backup.create({ ...args, config: { cpuPercentage: 20 }, waitForCompletion: true });
+    await client.backup.restore({ ...args, waitForCompletion: true });
+    const config = { Bucket: location.bucket, Path: location.path };
+    expect(calls.splice(0)).toMatchObject([
+      { method: 'POST', body: { include: ['Articles'], config: { ...config, CPUPercentage: 20 } } },
+      { method: 'GET', path: `/${BACKUP_ID}`, query: location },
+      { method: 'POST', body: { config } },
+      { method: 'GET', path: `/${BACKUP_ID}/restore`, query: location },
+    ]);
+  });
+
+  it('sends only the specified location fields when cancelling', async () => {
+    await client.backup.cancel({ ...args, location: { bucket: location.bucket } });
+    await client.backup.cancel({ ...args, operation: 'restore', location: { path: location.path } });
+    expect(calls.splice(0)).toMatchObject([
+      { method: 'DELETE', path: `/${BACKUP_ID}`, query: { bucket: location.bucket } },
+      { method: 'DELETE', path: `/${BACKUP_ID}/restore`, query: { path: location.path } },
+    ]);
+  });
+});
+
 describe('Mock testing of the backup create request body', () => {
   type Mock = { client: WeaviateClient; bodies: any[]; close: () => Promise<unknown> };
 
@@ -210,6 +262,18 @@ describe('Mock testing of the backup create request body', () => {
 
   const base = { backupId: BACKUP_ID, backend: BACKEND } as const;
 
+  it('rejects a custom path on an unsupported server before submitting a backup', async () => {
+    const mock = await useCreateMock('1.27.1', 8938, 8939);
+    try {
+      await expect(
+        mock.client.backup.create({ ...base, location: { path: '/tmp/archive' } })
+      ).rejects.toThrow(WeaviateUnsupportedFeatureError);
+      expect(mock.bodies).toHaveLength(0);
+    } finally {
+      await mock.close();
+    }
+  });
+
   describe('on a server that supports the options', () => {
     let mock: Mock;
     beforeAll(async () => {
@@ -217,7 +281,17 @@ describe('Mock testing of the backup create request body', () => {
     });
     afterAll(() => mock.close());
 
+    it('rejects an empty location instead of using the server default', async () => {
+      await expect(mock.client.backup.create({ ...base, location: {} })).rejects.toThrow('bucket or path');
+      expect(mock.bodies).toHaveLength(0);
+    });
+
     it.each<{ name: string; args: Partial<BackupCreateArgs>; want: Record<string, unknown> }>([
+      {
+        name: 'sends a filesystem path without a bucket',
+        args: { location: { path: '/tmp/archive' } },
+        want: { id: BACKUP_ID, config: { Path: '/tmp/archive' } },
+      },
       {
         name: 'sends explicitly empty selectors',
         args: { includeRoles: [], includeUsers: [] },

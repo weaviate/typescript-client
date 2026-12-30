@@ -1,13 +1,16 @@
+import type { BackupLocation } from '../../backup/types.js';
 import Connection from '../../connection/index.js';
 import { WeaviateInvalidInputError } from '../../errors.js';
 import { BackupRestoreStatusResponse } from '../../openapi/types.js';
 import { CommandBase } from '../../validation/commandBase.js';
 import { Backend } from './index.js';
+import { backupLocationQuery } from './location.js';
 import { validateBackend, validateBackupId } from './validation.js';
 
 export default class BackupRestoreStatusGetter extends CommandBase {
   private backend?: Backend;
   private backupId?: string;
+  private location?: BackupLocation;
 
   constructor(client: Connection) {
     super(client);
@@ -20,6 +23,11 @@ export default class BackupRestoreStatusGetter extends CommandBase {
 
   withBackupId(backupId: string) {
     this.backupId = backupId;
+    return this;
+  }
+
+  withLocation(location?: BackupLocation) {
+    this.location = location;
     return this;
   }
 
@@ -37,6 +45,6 @@ export default class BackupRestoreStatusGetter extends CommandBase {
   };
 
   private _path = (): string => {
-    return `/backups/${this.backend}/${this.backupId}/restore`;
+    return `/backups/${this.backend}/${this.backupId}/restore${backupLocationQuery(this.location)}`;
   };
 }
