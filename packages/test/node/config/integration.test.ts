@@ -312,6 +312,28 @@ describe('Testing of the collection.config namespace', () => {
     expect(config.vectorizers.default.vectorizer.name).toEqual('none');
   });
 
+  requireAtLeast(1, 36, 0).it('should update the maxPostingSizeKb and RQ of an hfresh index', async () => {
+    const collectionName = 'TestCollectionConfigUpdateHFresh';
+    await client.collections.delete(collectionName);
+    afters.push(() => client.collections.delete(collectionName));
+    const collection = await client.collections.create({
+      name: collectionName,
+      vectorizers: weaviate.configure.vectors.none({
+        vectorIndexConfig: weaviate.configure.vectorIndex.hfresh(),
+      }),
+    });
+    await collection.config.update({
+      vectorizers: weaviate.reconfigure.vectors.update({
+        vectorIndexConfig: weaviate.reconfigure.vectorIndex.hfresh({
+          maxPostingSizeKb: 120,
+          quantizer: weaviate.reconfigure.vectorIndex.quantizer.rq({ rescoreLimit: 30 }),
+        }),
+      }),
+    });
+    const { indexConfig } = (await collection.config.get()).vectorizers.default;
+    expect(indexConfig).toMatchObject({ maxPostingSizeKb: 120, quantizer: { type: 'rq', rescoreLimit: 30 } });
+  });
+
   it('should be able to get the config of a collection with hnsw-bq', async () => {
     const collectionName = 'TestCollectionConfigGetHNSWPlusBQ';
     const query = () =>

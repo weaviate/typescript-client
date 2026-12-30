@@ -5,8 +5,6 @@ import {
   ReferenceMultiTargetConfigCreate,
   ReferenceSingleTargetConfigCreate,
   VectorIndexConfigCreate,
-  VectorIndexConfigFlatCreate,
-  VectorIndexConfigHNSWCreate,
   VectorizersConfigAdd,
   VectorizersConfigCreate,
 } from '../configure/types/index.js';
@@ -218,13 +216,11 @@ export const parseVectorIndex = (module: ModuleConfig<VectorIndexType, VectorInd
     }
   }
 
-  const { quantizer, ...rest } = module.config as
-    | VectorIndexConfigFlatCreate
-    | VectorIndexConfigHNSWCreate
-    | Record<string, any>;
+  const { quantizer, maxPostingSizeKb, ...rest } = module.config as Record<string, any>;
 
   const conf = {
     ...rest,
+    ...(maxPostingSizeKb !== undefined && { maxPostingSizeKB: maxPostingSizeKb }),
     multivector,
   };
   if (quantizer === undefined) return conf;
