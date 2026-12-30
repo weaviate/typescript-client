@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { WeaviateRequestTimeoutError } from '@weaviate/core/errors';
+import { WeaviateRequestTimeoutError, WeaviateStartUpError } from '@weaviate/core/errors';
 import { httpClient } from '@weaviate/core/connection/http';
+import weaviate, {
+  AuthAccessTokenCredentials,
+  AuthClientCredentials,
+  AuthUserPasswordCredentials,
+} from '@weaviate/node';
 
 describe('OIDC HTTP request deadlines', () => {
   afterEach(() => {
@@ -39,7 +44,9 @@ describe('OIDC HTTP request deadlines', () => {
       expect(requestSignal?.aborted).not.toBe(true);
       await vi.advanceTimersByTimeAsync(1);
       expect(requestSignal?.aborted).toBe(true);
-      expect(await result).toBeInstanceOf(WeaviateRequestTimeoutError);
+      const error = await result;
+      expect(error).toBeInstanceOf(WeaviateRequestTimeoutError);
+      expect(error).toHaveProperty('message', expect.stringContaining(`OIDC ${kind} request`));
     }
   );
 
@@ -54,4 +61,69 @@ describe('OIDC HTTP request deadlines', () => {
       expect(vi.getTimerCount()).toBe(0);
     }
   );
+
+  const stubTokenEndpoint = (respond: (request: Request) => Promise<Response>) => {
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { url, method } = request;
+      if (url === 'http://localhost:8080/v1/.well-known/openid-configuration') {
+        return Promise.resolve(Response.json({ clientId: 'client', href: 'https://issuer.test/openid' }));
+      }
+      if (url === 'https://issuer.test/openid') {
+        return Promise.resolve(Response.json({ token_endpoint: 'https://issuer.test/token' }));
+      }
+      if (url === 'https://issuer.test/token' && method === 'POST') {
+        return respond(request);
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    });
+  };
+
+  const stallUntilAborted = ({ signal }: Request) =>
+    new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+
+  it('identifies the OIDC token request when startup times out', async () => {
+    vi.useFakeTimers();
+    stubTokenEndpoint(stallUntilAborted);
+    const authCredentials = new AuthClientCredentials({ clientSecret: 'secret' });
+
+    const result = weaviate.connectToLocal({ authCredentials }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const error = await result;
+    expect(error).toBeInstanceOf(WeaviateStartUpError);
+    expect(error).toHaveProperty('message', expect.stringContaining('OIDC token request'));
+  });
+
+  it.each([
+    ['client_credentials', new AuthClientCredentials({ clientSecret: 'secret' })],
+    ['password', new AuthUserPasswordCredentials({ username: 'user', password: 'password' })],
+    [
+      'refresh_token',
+      new AuthAccessTokenCredentials({ accessToken: 'old', expiresIn: 1, refreshToken: 'rt' }),
+    ],
+  ] as const)('propagates %s token timeouts through getConnectionDetails', async (_, authCredentials) => {
+    vi.useFakeTimers();
+    stubTokenEndpoint(stallUntilAborted);
+    const client = await weaviate.connectToLocal({ authCredentials, skipInitChecks: true });
+    onTestFinished(() => client.close());
+
+    const result = client.getConnectionDetails().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await result).toBeInstanceOf(WeaviateRequestTimeoutError);
+  });
+
+  it('still wraps a token rejection from the provider', async () => {
+    stubTokenEndpoint(() => Promise.resolve(new Response('invalid_client', { status: 401 })));
+    const client = await weaviate.connectToLocal({
+      authCredentials: new AuthClientCredentials({ clientSecret: 'wrong' }),
+      skipInitChecks: true,
+    });
+    onTestFinished(() => client.close());
+
+    await expect(client.getConnectionDetails()).rejects.toThrow(
+      /failed to refresh access token: .*invalid_client/
+    );
+  });
 });
