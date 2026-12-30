@@ -28,6 +28,31 @@ describe('Unit testing of the Iterator class', () => {
     }
   );
 
+  it('should serve concurrent reads in order across page boundaries', async () => {
+    const objects = makeObjects(101);
+    const query = mockQuery(objects);
+    const iterator = new Iterator(query)[Symbol.asyncIterator]();
+
+    const results = await Promise.all(Array.from({ length: 102 }, () => iterator.next()));
+
+    expect(results.slice(0, -1).map((result) => result.value)).toEqual(objects);
+    expect(results[101].done).toBe(true);
+    expect(query.mock.calls).toEqual([
+      [100, undefined],
+      [100, 'uuid-99'],
+      [100, 'uuid-100'],
+    ]);
+  });
+
+  it('should allow another read after a query fails', async () => {
+    const objects = makeObjects(1);
+    const query = mockQuery(objects).mockRejectedValueOnce(new Error('query failed'));
+    const iterator = new Iterator(query)[Symbol.asyncIterator]();
+
+    await expect(iterator.next()).rejects.toThrow('query failed');
+    await expect(iterator.next()).resolves.toEqual({ done: false, value: objects[0] });
+  });
+
   it('should page using the uuid of the last object in the previous batch', async () => {
     const query = mockQuery(makeObjects(250));
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
