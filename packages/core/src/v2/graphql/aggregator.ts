@@ -203,7 +203,9 @@ export default class Aggregator extends CommandBase {
       this.nearTextString ||
       this.nearObjectString ||
       this.nearVectorString ||
+      this.nearMediaString ||
       this.limit ||
+      this.objectLimit !== undefined ||
       this.groupBy ||
       this.hybridString ||
       this.tenant
@@ -227,7 +229,7 @@ export default class Aggregator extends CommandBase {
       }
 
       if (this.nearMediaString) {
-        args = [...args, `${this.nearMediaType}:${this.nearMediaString}`];
+        args = [...args, `near${this.nearMediaType}:${this.nearMediaString}`];
       }
 
       if (this.groupBy) {
@@ -242,7 +244,7 @@ export default class Aggregator extends CommandBase {
         args = [...args, `limit:${this.limit}`];
       }
 
-      if (this.objectLimit) {
+      if (this.objectLimit !== undefined) {
         args = [...args, `objectLimit:${this.objectLimit}`];
       }
 
