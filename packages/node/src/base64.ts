@@ -3,8 +3,9 @@ import fs from 'fs';
 
 const isFilePromise = (file: string | Buffer): Promise<boolean> =>
   new Promise((resolve, reject) => {
-    if (file instanceof Buffer) {
+    if (typeof file !== 'string' || /^https?:\/\//i.test(file)) {
       resolve(false);
+      return;
     }
     fs.stat(file, (err, stats) => {
       if (err) {
@@ -39,17 +40,14 @@ export const downloadImageFromURLAsBase64 = async (url: string): Promise<string>
   }
 
   try {
-    const response = await fetch(url, {
-      headers: { 'Content-Type': 'image/*' },
-    });
-
-    if (!Buffer.isBuffer(response)) {
-      throw new Error('Response is not a buffer');
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
 
-    return response.toString('base64');
+    return Buffer.from(await response.arrayBuffer()).toString('base64');
   } catch (error) {
-    throw new Error(`Failed to download image from URL: ${url}`);
+    throw new Error(`Failed to download image from URL: ${error instanceof Error ? error.message : error}`);
   }
 };
 
