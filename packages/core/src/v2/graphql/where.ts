@@ -73,11 +73,11 @@ export default class GraphQLWhere {
     if (gc) {
       let gcParts: any[] = [];
 
-      if (gc.latitude) {
+      if (gc.latitude !== undefined) {
         gcParts = [...gcParts, `latitude:${gc.latitude}`];
       }
 
-      if (gc.longitude) {
+      if (gc.longitude !== undefined) {
         gcParts = [...gcParts, `longitude:${gc.longitude}`];
       }
       parts = [...parts, `geoCoordinates:{${gcParts.join(',')}}`];
@@ -86,7 +86,7 @@ export default class GraphQLWhere {
     const d = this.valueContent.distance;
     if (d) {
       let dParts: any[] = [];
-      if (d.max) {
+      if (d.max !== undefined) {
         dParts = [...dParts, `max:${d.max}`];
       }
 
