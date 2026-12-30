@@ -205,6 +205,7 @@ export default class Aggregator extends CommandBase {
       this.nearVectorString ||
       this.nearMediaString ||
       this.limit ||
+      this.objectLimit !== undefined ||
       this.groupBy ||
       this.hybridString ||
       this.tenant
@@ -243,7 +244,7 @@ export default class Aggregator extends CommandBase {
         args = [...args, `limit:${this.limit}`];
       }
 
-      if (this.objectLimit) {
+      if (this.objectLimit !== undefined) {
         args = [...args, `objectLimit:${this.objectLimit}`];
       }
 

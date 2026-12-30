@@ -20,6 +20,15 @@ describe('GraphQL aggregation', () => {
     );
   });
 
+  it('preserves objectLimit: 0 with nearImage', async () => {
+    const { builder, query } = setup();
+    await builder.withNearImage({ image: 'YWJj' }).withObjectLimit(0).do();
+
+    expect(query).toHaveBeenCalledWith(
+      '{Aggregate{Photos(nearImage:{image:"YWJj"},objectLimit:0){meta { count }}}}'
+    );
+  });
+
   it('uses the nearImage argument in grouped queries', async () => {
     const { builder, query } = setup();
     await builder.withNearImage({ image: 'YWJj' }).withGroupBy(['category']).do();
