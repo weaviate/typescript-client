@@ -59,7 +59,7 @@ export default class GraphQLNearMedia {
     }
     args = [...args, `${this.type.toLowerCase()}:${JSON.stringify(this.media)}`];
 
-    if (this.certainty) {
+    if (this.certainty !== undefined) {
       args = [...args, `certainty:${this.certainty}`];
     }
 

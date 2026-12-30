@@ -49,7 +49,7 @@ class GraphQLHybridSubSearch {
     let outer: string[] = [];
     if (this.nearText !== undefined) {
       let inner = [`concepts:${JSON.stringify(this.nearText.concepts)}`];
-      if (this.nearText.certainty) {
+      if (this.nearText.certainty !== undefined) {
         inner = [...inner, `certainty:${this.nearText.certainty}`];
       }
       if (this.nearText.distance !== undefined) {
@@ -65,7 +65,7 @@ class GraphQLHybridSubSearch {
     }
     if (this.nearVector !== undefined) {
       let inner = [`vector:${JSON.stringify(this.nearVector.vector)}`];
-      if (this.nearVector.certainty) {
+      if (this.nearVector.certainty !== undefined) {
         inner = [...inner, `certainty:${this.nearVector.certainty}`];
       }
       if (this.nearVector.distance !== undefined) {

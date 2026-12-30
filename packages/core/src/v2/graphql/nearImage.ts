@@ -32,7 +32,7 @@ export default class GraphQLNearImage {
       args = [...args, `image:${JSON.stringify(img)}`];
     }
 
-    if (this.certainty) {
+    if (this.certainty !== undefined) {
       args = [...args, `certainty:${this.certainty}`];
     }
 

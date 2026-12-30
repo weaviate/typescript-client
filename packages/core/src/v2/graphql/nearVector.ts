@@ -21,7 +21,7 @@ export default class GraphQLNearVector {
   toString(wrap = true) {
     let args = [`vector:${JSON.stringify(this.vector)}`]; // vector must always be set
 
-    if (this.certainty) {
+    if (this.certainty !== undefined) {
       args = [...args, `certainty:${this.certainty}`];
     }
 

@@ -37,7 +37,7 @@ export default class GraphQLAsk {
       args = [...args, `properties:${JSON.stringify(this.properties)}`];
     }
 
-    if (this.certainty) {
+    if (this.certainty !== undefined) {
       args = [...args, `certainty:${this.certainty}`];
     }
 
