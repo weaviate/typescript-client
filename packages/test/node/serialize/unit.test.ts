@@ -157,6 +157,194 @@ describe('Unit testing of Serialize', () => {
     });
   });
 
+  it('should parse nested returnReferences recursively for fetchObjectById', () => {
+    const args = Serialize.search.fetchObjectById({
+      id: '1',
+      returnProperties: ['name'],
+      returnReferences: [
+        {
+          linkOn: 'parent',
+          returnProperties: ['name'],
+          returnReferences: [
+            {
+              linkOn: 'parent',
+              returnProperties: ['name'],
+              returnReferences: [
+                {
+                  linkOn: 'parent',
+                  returnProperties: ['name'],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(args.properties).toEqual(
+      PropertiesRequest.fromPartial({
+        nonRefProperties: ['name'],
+        refProperties: [
+          {
+            metadata: MetadataRequest.fromPartial({ uuid: true }),
+            referenceProperty: 'parent',
+            targetCollection: '',
+            properties: PropertiesRequest.fromPartial({
+              nonRefProperties: ['name'],
+              refProperties: [
+                {
+                  metadata: MetadataRequest.fromPartial({ uuid: true }),
+                  referenceProperty: 'parent',
+                  targetCollection: '',
+                  properties: PropertiesRequest.fromPartial({
+                    nonRefProperties: ['name'],
+                    refProperties: [
+                      {
+                        metadata: MetadataRequest.fromPartial({ uuid: true }),
+                        referenceProperty: 'parent',
+                        targetCollection: '',
+                        properties: PropertiesRequest.fromPartial({
+                          nonRefProperties: ['name'],
+                        }),
+                      },
+                    ],
+                  }),
+                },
+              ],
+            }),
+          },
+        ],
+      })
+    );
+  });
+
+  it('should parse multi-branch nested returnReferences, metadata, vectors, targetCollection, and empty/omitted returnProperties', () => {
+    const args = Serialize.search.fetchObjects({
+      returnProperties: ['title'],
+      returnReferences: [
+        {
+          linkOn: 'author',
+          returnProperties: [],
+          returnReferences: [
+            {
+              linkOn: 'organization',
+              targetCollection: 'Organization',
+              returnMetadata: ['creationTime'],
+              includeVector: ['bio'],
+              returnProperties: [{ name: 'address', properties: ['city'] }],
+              returnReferences: [
+                {
+                  linkOn: 'country',
+                },
+              ],
+            },
+            {
+              linkOn: 'mentor',
+              returnProperties: ['fullName'],
+            },
+          ],
+        },
+      ],
+    });
+    expect(args.properties).toEqual(
+      PropertiesRequest.fromPartial({
+        nonRefProperties: ['title'],
+        refProperties: [
+          {
+            metadata: MetadataRequest.fromPartial({ uuid: true }),
+            referenceProperty: 'author',
+            targetCollection: '',
+            properties: PropertiesRequest.fromPartial({
+              nonRefProperties: [],
+              returnAllNonrefProperties: false,
+              refProperties: [
+                {
+                  metadata: MetadataRequest.fromPartial({
+                    uuid: true,
+                    creationTimeUnix: true,
+                    vectors: ['bio'],
+                  }),
+                  referenceProperty: 'organization',
+                  targetCollection: 'Organization',
+                  properties: PropertiesRequest.fromPartial({
+                    nonRefProperties: [],
+                    returnAllNonrefProperties: false,
+                    objectProperties: [
+                      {
+                        propName: 'address',
+                        primitiveProperties: ['city'],
+                        objectProperties: [],
+                      },
+                    ],
+                    refProperties: [
+                      {
+                        metadata: MetadataRequest.fromPartial({ uuid: true }),
+                        referenceProperty: 'country',
+                        targetCollection: '',
+                        properties: PropertiesRequest.fromPartial({
+                          returnAllNonrefProperties: true,
+                        }),
+                      },
+                    ],
+                  }),
+                },
+                {
+                  metadata: MetadataRequest.fromPartial({ uuid: true }),
+                  referenceProperty: 'mentor',
+                  targetCollection: '',
+                  properties: PropertiesRequest.fromPartial({
+                    nonRefProperties: ['fullName'],
+                  }),
+                },
+              ],
+            }),
+          },
+        ],
+      })
+    );
+  });
+
+  it('should preserve nested returnReferences for bm25 queries', () => {
+    const args = Serialize.search.bm25('search', {
+      returnReferences: [
+        {
+          linkOn: 'parent',
+          returnReferences: [
+            {
+              linkOn: 'grandparent',
+              targetCollection: 'Node',
+              returnProperties: ['label'],
+            },
+          ],
+        },
+      ],
+    });
+    expect(args.properties).toEqual(
+      PropertiesRequest.fromPartial({
+        returnAllNonrefProperties: true,
+        refProperties: [
+          {
+            metadata: MetadataRequest.fromPartial({ uuid: true }),
+            referenceProperty: 'parent',
+            targetCollection: '',
+            properties: PropertiesRequest.fromPartial({
+              returnAllNonrefProperties: true,
+              refProperties: [
+                {
+                  metadata: MetadataRequest.fromPartial({ uuid: true }),
+                  referenceProperty: 'grandparent',
+                  targetCollection: 'Node',
+                  properties: PropertiesRequest.fromPartial({
+                    nonRefProperties: ['label'],
+                  }),
+                },
+              ],
+            }),
+          },
+        ],
+      })
+    );
+  });
+
   type Bm25EachOptions = { operator: Bm25OperatorOptions; want: SearchOperatorOptions };
   it.each<Bm25EachOptions>([
     { operator: Bm25Operator.and(), want: { operator: SearchOperatorOptions_Operator.OPERATOR_AND } },
