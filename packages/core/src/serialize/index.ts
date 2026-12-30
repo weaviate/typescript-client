@@ -1115,7 +1115,10 @@ export class Serialize {
   public static isHybridNearTextSearch = <T, V, I>(
     vector: BaseHybridOptions<T, V, I>['vector']
   ): vector is HybridNearTextSubSearch => {
-    return (vector as HybridNearTextSubSearch)?.query !== undefined;
+    const query = (vector as HybridNearTextSubSearch)?.query;
+    return (
+      typeof query === 'string' || (Array.isArray(query) && query.every((term) => typeof term === 'string'))
+    );
   };
 
   public static isHybridNearVectorSearch = <T, V, I>(
