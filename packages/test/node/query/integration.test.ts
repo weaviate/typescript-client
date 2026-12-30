@@ -528,7 +528,7 @@ describe('Testing of the collection.query methods with a collection with a refer
       expect(ret.objects.length).toEqual(2);
       expect(ret.objects[0].properties.testProp).toEqual('other');
       expect(ret.objects[0].references?.refProp?.objects[0].properties?.testProp).toEqual('test');
-      expect(ret.objects[0].references?.refProp?.objects[0].references).toBeUndefined();
+      expect(ret.objects[0].references?.refProp?.objects[0].references).toEqual({});
       expect(ret.objects[1].properties.testProp).toEqual('test');
       expect(ret.objects[1].references?.refProp).toBeUndefined();
     });
@@ -555,7 +555,7 @@ describe('Testing of the collection.query methods with a collection with a refer
       expect(ret.objects.length).toEqual(2);
       expect(ret.objects[0].properties.testProp).toEqual('other');
       expect(ret.objects[0].references?.refProp?.objects[0].properties?.testProp).toEqual('test');
-      expect(ret.objects[0].references?.refProp?.objects[0].references).toBeUndefined();
+      expect(ret.objects[0].references?.refProp?.objects[0].references).toEqual({});
       expect(ret.objects[1].properties.testProp).toEqual('test');
       expect(ret.objects[1].references?.refProp).toBeUndefined();
     });

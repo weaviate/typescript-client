@@ -102,6 +102,23 @@ describe('Unit testing of Serialize', () => {
     });
   });
 
+  it('should preserve nested references and their property selections', () => {
+    const args = Serialize.search.fetchObjects<undefined, undefined>({
+      returnReferences: [
+        {
+          linkOn: 'author',
+          returnReferences: [{ linkOn: 'publisher', returnProperties: ['name'] }],
+        },
+      ],
+    });
+
+    const author = args.properties?.refProperties[0];
+    expect(author?.properties?.returnAllNonrefProperties).toBe(true);
+    expect(author?.properties?.refProperties).toMatchObject([
+      { referenceProperty: 'publisher', properties: { nonRefProperties: ['name'] } },
+    ]);
+  });
+
   it('should parse args for fetchObjects with all & queryProfile metadata', () => {
     const args = Serialize.search.fetchObjects({
       returnMetadata: ['all', 'queryProfile'],
