@@ -229,7 +229,8 @@ class FilterGuards {
   static isFloatArray = (argument?: FilterValueType): argument is number[] => {
     return (
       argument instanceof Array &&
-      (argument as Array<FilterValueType>).every((arg) => typeof arg === 'number' && !Number.isInteger(arg))
+      (argument as Array<FilterValueType>).every((arg) => typeof arg === 'number') &&
+      !FilterGuards.isIntArray(argument)
     );
   };
 

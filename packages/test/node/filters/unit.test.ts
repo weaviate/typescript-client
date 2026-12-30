@@ -742,6 +742,20 @@ describe('Unit testing of filters', () => {
     });
   });
 
+  describe('for the gRPC schema', () => {
+    it.each([[[1.5, 2]], [[2, 1.5]], [[1.5, 2.5]]])('should map %j as a number array', (values) => {
+      const s = Serialize.filtersGRPC(filter.byProperty('age').containsAny(values));
+      expect(s.valueNumberArray).toEqual({ values });
+      expect(s.valueIntArray).toBeUndefined();
+    });
+
+    it('should map an array of only ints as an int array', () => {
+      const s = Serialize.filtersGRPC(filter.byProperty('age').containsAny([1, 2]));
+      expect(s.valueIntArray).toEqual({ values: [1, 2] });
+      expect(s.valueNumberArray).toBeUndefined();
+    });
+  });
+
   describe('for the REST schema', () => {
     const anyFilter = maker<any>();
     it('should map a text property filter', () => {
@@ -832,6 +846,16 @@ describe('Unit testing of filters', () => {
         operator: 'Equal',
         path: ['ages'],
         valueNumberArray: [18.5, 19.5],
+      });
+    });
+
+    it('should map an array filter mixing ints and floats as a number array', () => {
+      const f = filter.byProperty('age').containsAny([1.5, 2]);
+      const s = Serialize.filtersREST(f);
+      expect(s).toEqual<WhereFilter>({
+        operator: 'ContainsAny',
+        path: ['age'],
+        valueNumberArray: [1.5, 2],
       });
     });
 
