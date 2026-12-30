@@ -276,6 +276,34 @@ describe('Unit testing of Serialize', () => {
     });
   });
 
+  it.each([false, true])(
+    'should keep a hybrid vector named query (supportsVectors: %s)',
+    async (supportsVectors) => {
+      const { hybridSearch } = await Serialize.search.hybrid(
+        { query: 'test', supportsVectors },
+        { vector: { query: [1, 2, 3] } }
+      );
+      expect(hybridSearch.nearText).toBeUndefined();
+      expect(hybridSearch.targets?.targetVectors).toEqual(['query']);
+      const target = hybridSearch.nearVector?.vectorForTargets[0];
+      expect(target?.name).toBe('query');
+      expect(supportsVectors ? target?.vectors[0].vectorBytes : target?.vectorBytes).toEqual(
+        new Uint8Array(new Float32Array([1, 2, 3]).buffer)
+      );
+    }
+  );
+
+  it.each([{ query: 'one' }, { query: ['one', 'two'] }])(
+    'should keep a hybrid nearText subsearch for $query',
+    async ({ query }) => {
+      const { hybridSearch } = await Serialize.search.hybrid(
+        { query: 'test', supportsVectors: false },
+        { vector: { query } }
+      );
+      expect(hybridSearch.nearText?.query).toEqual(Array.isArray(query) ? query : [query]);
+    }
+  );
+
   it('should parse args for multi-vector & multi-target hybrid', async () => {
     const args = await Serialize.search.hybrid(
       {
