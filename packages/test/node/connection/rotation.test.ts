@@ -51,6 +51,23 @@ describe('OidcAuthenticator with a rotating refresh token', () => {
     expect(auth.getAccessToken()).toBe('at4');
   });
 
+  it('uses the token and endpoint from the latest foreground login on the next silent refresh', async () => {
+    const { http, seen } = rotatingProvider('rt1');
+    const auth = make(http);
+    await auth.refresh(localConfig);
+
+    // The access token expires at 28s, before the first silent refresh at 30s.
+    await vi.advanceTimersByTimeAsync(29_000);
+    http.externalGet.mockResolvedValue({ token_endpoint: 'http://idp/new-token' });
+    await auth.refresh(localConfig);
+    await vi.advanceTimersByTimeAsync(1_000);
+    auth.stopTokenRefresh();
+
+    expect(seen).toEqual(['rt1', 'rt2', 'rt3']);
+    expect(http.externalPost.mock.lastCall[0]).toBe('http://idp/new-token');
+    expect(auth.getAccessToken()).toBe('at4');
+  });
+
   it('sends the latest refresh token when login re-authenticates after expiry', async () => {
     const { http, seen } = rotatingProvider('rt1');
     const auth = make(http);

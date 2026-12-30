@@ -47,8 +47,7 @@ export class OidcAuthenticator {
   private accessToken: string;
   private refreshToken?: string;
   private expiresAt: number;
-  private refreshRunning: boolean;
-  private refreshInterval!: NodeJS.Timeout;
+  private silentRefresh?: { flow: OidcAuthFlow; interval: NodeJS.Timeout };
 
   constructor(http: HttpClient, creds: any) {
     this.http = http;
@@ -56,7 +55,6 @@ export class OidcAuthenticator {
     this.accessToken = '';
     this.refreshToken = '';
     this.expiresAt = 0;
-    this.refreshRunning = false;
 
     // If the authentication method is access token,
     // our bearer token is already available for use
@@ -105,13 +103,19 @@ export class OidcAuthenticator {
   };
 
   startTokenRefresh = (authenticator: { refresh: () => any }) => {
-    if (this.creds.silentRefresh && !this.refreshRunning && this.refreshTokenProvided()) {
-      this.refreshInterval = setInterval(async () => {
+    if (this.silentRefresh) {
+      // A successful login can change both the refresh token and its endpoint. Keep the timer's schedule.
+      this.silentRefresh.flow = authenticator;
+      return;
+    }
+
+    if (this.creds.silentRefresh && this.refreshTokenProvided()) {
+      const interval = setInterval(async () => {
         // check every 30s if the token will expire in <= 1m,
         // if so, refresh
-        if (this.expiresAt - Date.now() <= 60_000) {
+        if (this.silentRefresh && this.expiresAt - Date.now() <= 60_000) {
           try {
-            const resp = await authenticator.refresh();
+            const resp = await this.silentRefresh.flow.refresh();
             this.accessToken = resp.accessToken;
             this.expiresAt = resp.expiresAt;
             this.refreshToken = resp.refreshToken ?? this.refreshToken;
@@ -123,13 +127,13 @@ export class OidcAuthenticator {
           }
         }
       }, 30_000);
-      this.refreshRunning = true;
+      this.silentRefresh = { flow: authenticator, interval };
     }
   };
 
   stopTokenRefresh = () => {
-    clearInterval(this.refreshInterval);
-    this.refreshRunning = false;
+    clearInterval(this.silentRefresh?.interval);
+    this.silentRefresh = undefined;
   };
 
   refreshTokenProvided = () => {
