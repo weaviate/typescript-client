@@ -43,11 +43,11 @@ export default class GraphQLNearText {
 
     let args = [`concepts:${JSON.stringify(this.concepts)}`];
 
-    if (this.certainty) {
+    if (this.certainty !== undefined) {
       args = [...args, `certainty:${this.certainty}`];
     }
 
-    if (this.distance) {
+    if (this.distance !== undefined) {
       args = [...args, `distance:${this.distance}`];
     }
 
