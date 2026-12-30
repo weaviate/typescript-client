@@ -244,13 +244,15 @@ function fetchWithTimeout<T>(
   input: string | URL | Request,
   timeout: number,
   init: RequestInit | undefined,
-  consumeResponse: (response: Response) => Promise<T>
+  consumeResponse: (response: Response) => Promise<T>,
+  requestDescription?: string
 ): Promise<T>;
 function fetchWithTimeout(
   input: string | URL | Request,
   timeout: number,
   init?: RequestInit | undefined,
-  consumeResponse?: (response: Response) => Promise<unknown>
+  consumeResponse?: (response: Response) => Promise<unknown>,
+  requestDescription = 'Request'
 ): Promise<unknown> {
   const controller = new AbortController();
   // Set a timeout to abort the request
@@ -260,7 +262,7 @@ function fetchWithTimeout(
     .then((response) => (consumeResponse ? consumeResponse(response) : response))
     .catch((error) => {
       if (isAbortError(error)) {
-        throw new WeaviateRequestTimeoutError(`Request timed out after ${timeout * 1000}ms`);
+        throw new WeaviateRequestTimeoutError(`${requestDescription} timed out after ${timeout * 1000}ms`);
       }
       throw error; // For other errors, rethrow them
     })
@@ -400,7 +402,8 @@ export const httpClient = (config: InternalConnectionParams): HttpClient => {
             ...config.headers,
           },
         },
-        checkStatus<any>(true)
+        checkStatus<any>(true),
+        'OIDC discovery request'
       );
     },
     externalPost: (externalUrl: string, body: any, contentType: any) => {
@@ -418,7 +421,13 @@ export const httpClient = (config: InternalConnectionParams): HttpClient => {
       if (body != null) {
         request.body = body;
       }
-      return fetchWithTimeout(externalUrl, authTimeout, request, checkStatus<any>(true));
+      return fetchWithTimeout(
+        externalUrl,
+        authTimeout,
+        request,
+        checkStatus<any>(true),
+        'OIDC token request'
+      );
     },
   };
 };
@@ -434,7 +443,7 @@ const checkStatus =
         try {
           // in case of invalid json response (like empty string)
           err = JSON.stringify(JSON.parse(errText));
-        } catch (e) {
+        } catch {
           err = errText;
         }
         if (res.status === 401) {

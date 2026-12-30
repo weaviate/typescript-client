@@ -150,7 +150,7 @@ export class WeaviateStartUpError extends WeaviateError {
 }
 
 /**
- * Is thrown if a request to Weaviate times out.
+ * Is thrown if a request to Weaviate or an OIDC provider times out.
  */
 export class WeaviateRequestTimeoutError extends WeaviateError {
   constructor(message: string) {

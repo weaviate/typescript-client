@@ -1,3 +1,4 @@
+import { WeaviateRequestTimeoutError } from '../errors.js';
 import { HttpClient } from './http.js';
 
 /**
@@ -148,7 +149,7 @@ export class OidcAuthenticator {
   };
 
   refreshTokenProvided = () => {
-    return this.refreshToken && this.refreshToken != '';
+    return this.refreshToken && this.refreshToken !== '';
   };
 
   getAccessToken = () => {
@@ -191,6 +192,13 @@ interface RequestAccessTokenResponse {
   refresh_token: string;
 }
 
+function rethrowTokenRefreshError(error: unknown): never {
+  if (error instanceof WeaviateRequestTimeoutError) {
+    throw error;
+  }
+  throw new Error(`failed to refresh access token: ${error}`);
+}
+
 class UserPasswordAuthenticator implements OidcAuthFlow {
   private creds: any;
   private http: any;
@@ -214,9 +222,7 @@ class UserPasswordAuthenticator implements OidcAuthFlow {
           refreshToken: tokenResp.refresh_token,
         };
       })
-      .catch((err: any) => {
-        return Promise.reject(new Error(`failed to refresh access token: ${err}`));
-      });
+      .catch(rethrowTokenRefreshError);
   };
 
   requestAccessToken = () => {
@@ -280,7 +286,7 @@ class AccessTokenAuthenticator implements OidcAuthFlow {
   }
 
   refresh = () => {
-    if (this.refreshToken === undefined || this.refreshToken == '') {
+    if (this.refreshToken === undefined || this.refreshToken === '') {
       console.warn('AuthAccessTokenCredentials not provided with refreshToken, cannot refresh');
       return Promise.resolve({
         accessToken: this.creds.accessToken,
@@ -298,9 +304,7 @@ class AccessTokenAuthenticator implements OidcAuthFlow {
           refreshToken: this.refreshToken,
         };
       })
-      .catch((err: any) => {
-        return Promise.reject(new Error(`failed to refresh access token: ${err}`));
-      });
+      .catch(rethrowTokenRefreshError);
   };
 
   validateOpenidConfig = () => {};
@@ -360,9 +364,7 @@ class ClientCredentialsAuthenticator implements OidcAuthFlow {
           refreshToken: tokenResp.refresh_token,
         };
       })
-      .catch((err: any) => {
-        return Promise.reject(new Error(`failed to refresh access token: ${err}`));
-      });
+      .catch(rethrowTokenRefreshError);
   };
 
   validateOpenidConfig = () => {
