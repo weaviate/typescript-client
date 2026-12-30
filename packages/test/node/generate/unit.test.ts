@@ -1,6 +1,35 @@
 import { generativeParameters } from '@weaviate/core/generate/config';
+import { Serialize } from '@weaviate/core/serialize';
 import { GenerativeConfigRuntimeType, ModuleConfig } from '@weaviate/core/types';
-import { describe, expect, it } from 'vitest';
+import { toBase64FromMedia } from '@weaviate/node';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+describe('Generative image URLs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('encodes downloaded bytes in single and grouped prompts', async () => {
+    const url = 'https://example.com/image.png';
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0xff]);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(bytes)));
+
+    const request = await Serialize.generative({ supportsSingleGrouped: true }, toBase64FromMedia, {
+      singlePrompt: { prompt: 'Describe the image', images: [url] },
+      groupedTask: { prompt: 'Compare the images', images: [Buffer.from('first'), url] },
+      config: generativeParameters.anthropic(),
+    });
+
+    const encoded = Buffer.from(bytes).toString('base64');
+    expect(request.single?.queries[0].anthropic?.images?.values).toEqual([encoded]);
+    expect(request.grouped?.queries[0].anthropic?.images?.values).toEqual(['Zmlyc3Q=', encoded]);
+  });
+
+  it('rejects unsuccessful downloads instead of encoding the error response', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Not found', { status: 404 }));
+    await expect(toBase64FromMedia('http://example.com/missing')).rejects.toThrow('HTTP 404');
+  });
+});
 
 // only tests fields that must be mapped from some public name to a gRPC name, e.g. baseURL -> baseUrl and stop: string[] -> stop: TextArray
 describe('Unit testing of the generativeParameters factory methods', () => {
