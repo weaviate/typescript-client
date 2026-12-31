@@ -1354,13 +1354,16 @@ export class Serialize {
     if (vectors.length === 0) {
       return new Uint8Array();
     }
-    if (vectors[0].length === 0) {
+    const dim = vectors[0].length;
+    if (vectors.some((vector) => vector.length !== dim)) {
+      throw new WeaviateInvalidInputError('All vectors in a multi-vector must have the same dimension.');
+    }
+    if (dim === 0) {
       return new Uint8Array();
     }
 
     const uint16Len = 2;
     const uint32len = 4;
-    const dim = vectors[0].length;
 
     const dv = new DataView(new ArrayBuffer(uint16Len + vectors.length * dim * uint32len));
     dv.setUint16(0, dim, true);
