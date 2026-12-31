@@ -1,3 +1,4 @@
+import { WeaviateInvalidInputError } from '@weaviate/core/errors.js';
 import filter from '@weaviate/core/filters';
 import { Filters as FiltersFactory } from '@weaviate/core/filters/classes';
 import {
@@ -481,6 +482,34 @@ describe('Unit testing of Serialize', () => {
       }),
       metadata: MetadataRequest.fromPartial({ uuid: true }),
     });
+  });
+
+  it.each([
+    { vector: [[1, 2], [3]] },
+    {
+      vector: [
+        [1, 2],
+        [3, 4, 5],
+      ],
+    },
+    { vector: { passage: [[1, 2], []] } },
+  ])('rejects inconsistent row dimensions in nearVector: $vector', async ({ vector }) => {
+    await expect(Serialize.search.nearVector({ vector, supportsVectors: true })).rejects.toThrow(
+      WeaviateInvalidInputError
+    );
+  });
+
+  it('encodes the dimension and all rows of a rectangular multi-vector', async () => {
+    const { nearVector } = await Serialize.search.nearVector({
+      vector: [
+        [1, 2],
+        [3, 4],
+      ],
+      supportsVectors: true,
+    });
+    expect(nearVector.vectors[0].vectorBytes).toEqual(
+      new Uint8Array([2, 0, ...new Uint8Array(new Float32Array([1, 2, 3, 4]).buffer)])
+    );
   });
 
   it('should parse args for nearVector with two named vectors and all supports (==1.27.x)', async () => {
